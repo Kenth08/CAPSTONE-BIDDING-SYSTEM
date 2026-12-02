@@ -34,6 +34,88 @@ SUPPLIER_NEW_PW = "Supplier-Demo-2026!"
 STAFF_NEW_PW = "Staff-Own-Pass-2026!"
 
 segments = []
+CUES = {}          # segment path -> [(offset seconds, audio path)]
+CUR = None         # the scene being recorded
+VOICE = "en-US-AndrewNeural"
+VOICE_DIR = HERE / "voice"
+VOICE_DIR.mkdir(exist_ok=True)
+EDGE_TTS = Path(sys.executable).parent / "edge-tts.exe"
+
+# What the narrator says on each title card, by its kicker.
+CARD_SAY = {
+    "Capstone Project · Final Demo": (
+        "Welcome to the final demonstration of our capstone project, the E-Procurement Blockchain System. "
+        "It is a web-based system that digitizes Philippine public procurement under Republic Act 9184, "
+        "and records every step of a procurement on the Ethereum Sepolia blockchain, so the history is "
+        "transparent and can't be secretly changed. It serves six kinds of users: the Administrator, the "
+        "Department Head, Procurement Staff, the BAC Committee, Suppliers, and the public."),
+    "What this video shows": (
+        "In this video we will show every module and every user role: supplier registration and email "
+        "verification, accounts created by the administrator with a forced password change, forgot and "
+        "reset password with branded emails, real-time notifications, the full procurement lifecycle, "
+        "the activity logs and audit trail, scheduled notifications, and public blockchain verification."),
+    "Module 1": ("Module one: supplier registration and email verification. A new supplier registers "
+                 "with their compliance documents, and must confirm that their email address is real."),
+    "Registration submitted": ("The registration is submitted. The system automatically sends a "
+                               "verification email, and the account stays pending until the address is confirmed."),
+    "Module 2": ("Module two: accounts created by the administrator. The administrator never chooses "
+                 "the password. The system generates a secure temporary password, emails it, and forces "
+                 "the person to change it the first time they sign in."),
+    "Module 3": ("Module three: forgot and reset password. Any user can recover their account through "
+                 "a secure email link that expires, and can only be used once."),
+    "Module 4": ("Module four: real-time notifications. Here we have two different users side by side, "
+                 "each in their own browser. Watch how notifications arrive instantly, without anyone "
+                 "refreshing the page. This uses Server-Sent Events."),
+    "Module 5": ("Module five: procurement management by the administrator. Let's walk through the "
+                 "main pages of the administrator's workspace."),
+    "Module 6": ("Module six: the other roles. The Head, the BAC Committee, Procurement Staff and the "
+                 "Supplier each have their own dashboard and permissions."),
+    "Module 7": ("Module seven: scheduled notifications. A daily background job reminds suppliers "
+                 "before a bidding closes, and closes biddings whose deadline has passed."),
+    "Server output": ("This is the output of the scheduled job on the server. One deadline reminder was "
+                      "sent. In production it runs every day from a scheduler."),
+    "Module 8": ("Module eight: the activity logs and audit trail. Every important action in the system "
+                 "is recorded automatically, and the records can't be edited or deleted."),
+    "Module 9": ("Module nine: the blockchain audit trail. Each step of a procurement is fingerprinted "
+                 "and anchored on the Ethereum Sepolia testnet, and anyone can verify it from the "
+                 "public portal without an account."),
+    "Summary": ("To summarize: the system delivers real-time notifications and scheduled reminders, "
+                "email verification, generated temporary passwords with a forced password change, "
+                "forgot and reset password with branded emails, a complete activity log and audit trail, "
+                "and the full procurement lifecycle for every role, anchored on the blockchain. "
+                "Thank you for watching."),
+}
+
+
+def speakable(text):
+    return (text.replace("→", " then ").replace("·", ",").replace("...", ".").replace("…", ".")
+            .replace("Users then Add account", "Users, then Add account"))
+
+
+def tts(text):
+    import hashlib
+    key = hashlib.sha1(f"{VOICE}|{text}".encode()).hexdigest()[:16]
+    mp3 = VOICE_DIR / f"{key}.mp3"
+    if not mp3.exists():
+        for attempt in range(3):
+            r = subprocess.run([str(EDGE_TTS), "--voice", VOICE, "--rate", "+4%", "--text", text,
+                                "--write-media", str(mp3)], capture_output=True)
+            if r.returncode == 0 and mp3.exists():
+                break
+            time.sleep(2)
+    out = subprocess.run([ffmpeg_exe(), "-i", str(mp3)], capture_output=True, text=True).stderr
+    m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", out)
+    dur = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+    return mp3, dur
+
+
+def narrate(text):
+    """Queue a spoken line at the current moment of the scene; returns its length."""
+    if not text or CUR is None:
+        return 0.0
+    mp3, dur = tts(speakable(text))
+    CUR.cues.append((time.monotonic() - CUR.t0, mp3))
+    return dur
 
 
 def log(*a):
@@ -129,7 +211,9 @@ def card(page, kicker, title, body_html="", seconds=4.5):
     page.set_content(f"<html><head><style>{CARD_CSS}</style></head><body><div class='box'>"
                      f"<img src='{WEB}/email-logo.png'><div class='kicker' style='margin-top:22px'>{kicker}</div>"
                      f"<h1>{title}</h1><div class='bar'></div>{body_html}</div></body></html>")
-    page.wait_for_timeout(int(seconds * 1000))
+    page.wait_for_timeout(300)
+    dur = narrate(CARD_SAY.get(kicker, ""))
+    page.wait_for_timeout(int(max(seconds - 0.3, dur + 0.7) * 1000))
 
 
 CAPTION_JS = """(text) => {
@@ -145,12 +229,13 @@ CAPTION_JS = """(text) => {
 }"""
 
 
-def caption(page, text, wait=2.2):
+def caption(page, text, wait=2.2, say=None):
     try:
         page.evaluate(CAPTION_JS, text)
     except Exception:
         pass
-    page.wait_for_timeout(int(wait * 1000))
+    dur = narrate(say if say is not None else text) if text else 0.0
+    page.wait_for_timeout(int(max(wait, dur + 0.5) * 1000))
 
 
 def show_email(page, mail, label=None, note=""):
@@ -204,8 +289,12 @@ class Scene:
         self.ctx = browser.new_context(viewport={"width": W, "height": H},
                                        record_video_dir=str(SEG / name), record_video_size={"width": W, "height": H})
         self.page = self.ctx.new_page()
+        self.t0 = time.monotonic()
+        self.cues = []
 
     def __enter__(self):
+        global CUR
+        CUR = self
         log("scene:", self.name)
         return self.page
 
@@ -216,6 +305,7 @@ class Scene:
         dst = SEG / f"{len(segments):02d}_{self.name}.webm"
         src.replace(dst)
         segments.append(dst)
+        CUES[dst] = self.cues
         return False
 
 
@@ -248,8 +338,13 @@ class SplitScene:
             ctx.add_init_script(LABEL_JS % json.dumps(label))
             self.ctxs.append(ctx)
             self.pages.append(ctx.new_page())
+            if i == 0:
+                self.t0 = time.monotonic()
+        self.cues = []
 
     def __enter__(self):
+        global CUR
+        CUR = self
         log("split scene:", self.name)
         return self.pages
 
@@ -263,6 +358,7 @@ class SplitScene:
                         "[0:v]pad=iw+6:ih:0:0:color=0x0a0f1e[l];[l][1:v]hstack=inputs=2,scale=1600:900",
                         *ENC, "-shortest", str(dst)], check=True, capture_output=True)
         segments.append(dst)
+        CUES[dst] = self.cues
         return False
 
 
@@ -475,10 +571,13 @@ def main():
             login(pr, "supplier", SUPPLIER_NEW_PW)
             pl.goto(f"{WEB}/admin/projects")
             pl.wait_for_selector(".ad-btn-publish", timeout=20000)
-            caption(pl, "The Administrator publishes a Head-approved procurement", 3)
+            caption(pl, "The Administrator publishes a Head-approved procurement", 3,
+                    say="On the left, the administrator publishes a procurement that the Head already approved.")
             pl.locator(".ad-btn-publish").first.click()
             caption(pl, "", 0.1)
-            caption(pr, "The supplier's bell and pop-up update instantly. Nobody refreshed the page", 6)
+            caption(pr, "The supplier's bell and pop-up update instantly. Nobody refreshed the page", 6,
+                    say="On the right, the supplier's notification bell and a pop-up update instantly. "
+                        "Nobody refreshed the page. The server pushed the notification the moment it was created.")
             shot2(pl, pr, "bell with badge")
             caption(pr, "", 0.1)
             pr.locator(".nbell-btn").click()
@@ -602,7 +701,9 @@ def main():
             login(page, "admin", "admin123")
             page.goto(f"{WEB}/admin/activity-logs")
             page.wait_for_timeout(2500)
-            caption(page, "User, role, module, activity, date and time, and status for every action in this demo", 4)
+            caption(page, "User, role, module, activity, date and time, and status for every action in this demo", 4,
+                    say="Here is every action from this demo: who did it, their role, the module, what happened, "
+                        "the date and time, and whether it succeeded, failed or was denied.")
             type_into(page.locator("#al-q"), "password")
             page.wait_for_timeout(1800)
             caption(page, "Search: every password change and reset", 3)
@@ -660,12 +761,28 @@ def main():
     # ── join into one MP4 ─────────────────────────────────────────────────────
     parts = []
     for i, seg in enumerate(segments):
-        if seg.suffix == ".mp4":
-            parts.append(seg)
-            continue
+        video = seg
+        if seg.suffix != ".mp4":
+            video = SEG / f"video_{i:02d}.mp4"
+            subprocess.run([ffmpeg_exe(), "-y", "-i", str(seg), "-vf", "scale=1600:900", *ENC, str(video)],
+                           check=True, capture_output=True)
         out = SEG / f"part_{i:02d}.mp4"
-        subprocess.run([ffmpeg_exe(), "-y", "-i", str(seg), "-vf", "scale=1600:900", *ENC, str(out)],
-                       check=True, capture_output=True)
+        cues = CUES.get(seg, [])
+        if cues:
+            inputs, chains = [], []
+            for k, (offset, mp3) in enumerate(cues, start=1):
+                inputs += ["-i", str(mp3)]
+                ms = max(0, int(offset * 1000))
+                chains.append(f"[{k}:a]aresample=48000,adelay={ms}|{ms}[a{k}]")
+            mix = "".join(f"[a{k}]" for k in range(1, len(cues) + 1))
+            graph = ";".join(chains) + f";{mix}amix=inputs={len(cues)}:normalize=0,apad[aout]"
+            cmd = [ffmpeg_exe(), "-y", "-i", str(video), *inputs, "-filter_complex", graph,
+                   "-map", "0:v", "-map", "[aout]"]
+        else:
+            cmd = [ffmpeg_exe(), "-y", "-i", str(video), "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+                   "-map", "0:v", "-map", "1:a"]
+        subprocess.run(cmd + ["-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2",
+                              "-shortest", str(out)], check=True, capture_output=True)
         parts.append(out)
     listing = SEG / "list.txt"
     listing.write_text("".join(f"file '{p.as_posix()}'\n" for p in parts), encoding="utf-8")
