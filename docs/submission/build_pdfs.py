@@ -49,7 +49,7 @@ class Doc(FPDF):
             return
         self.set_font("Body", "", 8)
         self.set_text_color(*MUTED)
-        self.cell(0, 6, f"E-Procurement Blockchain System  ·  {self.doc_title}", align="L")
+        self.cell(0, 6, f"Procurechain  ·  {self.doc_title}", align="L")
         self.set_draw_color(*GREEN)
         self.set_line_width(0.6)
         self.line(20, 17, 190, 17)
@@ -82,14 +82,14 @@ class Doc(FPDF):
         self.set_xy(20, 135)
         self.set_font("Body", "", 11)
         lines = [
-            "E-Procurement Blockchain System",
+            "Procurechain: E-Procurement Blockchain System",
             "Transparent public procurement, anchored on the blockchain",
             "",
             "Hosted system: https://eprocurement.dpdns.org",
             "Repository: https://github.com/Kenth08/CAPSTONE-BIDDING-SYSTEM",
             "",
             "Group: «Group number»",
-            "Members: «Member 1», «Member 2», «Member 3»",
+            "Members: Kenth Charles Repollo, Jeff Mico Guerra, Kurt John Philip Pacia",
             "Davao del Norte State College · IT415 · BSIT 4C · A.Y. 2026–2027",
         ]
         for line in lines:

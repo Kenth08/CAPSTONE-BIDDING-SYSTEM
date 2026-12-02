@@ -4,9 +4,9 @@ Copy this into the LMS submission activity. Replace every `«…»` before submi
 
 **Group Number:** «Group number»
 
-**Capstone Project Title:** E-Procurement Blockchain System «or your official title»
+**Capstone Project Title:** Procurechain: E-Procurement Blockchain System
 
-**Group Members:** «Member 1», «Member 2», «Member 3»
+**Group Members:** Kenth Charles Repollo, Jeff Mico Guerra, Kurt John Philip Pacia
 
 **Project Type:** Web-Based
 
@@ -29,33 +29,33 @@ Base: `https://github.com/Kenth08/CAPSTONE-BIDDING-SYSTEM/blob/main/`
 - Stream reader: `frontend/src/api.js` (`apiNotificationStream`), `frontend/src/utils/sse.js`
 - Read/unread/mark-all endpoints: `backend/procurement/views.py` (`NotificationViewSet`)
 - Scheduled (cron) notifications: `backend/procurement/management/commands/send_deadline_reminders.py`, `notify_document_expiry.py`
-- Demo video: «timestamp, e.g. 05:10–06:30»
+- Demo video: 06:17–08:52 (live notifications, two users side by side) and 11:37–12:29 (scheduled reminder)
 
 **Account creation and email verification:**
 - Supplier registration + verification email: `backend/accounts/serializers.py` (`SupplierRegisterSerializer`), `backend/accounts/emails.py`
 - Verification link check (expires in 3 days, single use): `backend/accounts/emails.py` (`EmailVerificationTokenGenerator`), `frontend/src/pages/VerifyEmailPage.jsx`
 - Branded email template: `backend/accounts/templates/emails/branded.html`, `backend/accounts/mailer.py`
-- Demo video: «timestamp»
+- Demo video: 01:31–02:48
 
 **Automated temporary password and forced password reset:**
 - Generated temporary password emailed to the new account: `backend/accounts/user_admin.py` (`generate_temporary_password`, `issue_temporary_password`, `ResendCredentialsView`)
 - Server blocks everything except a password change until it is replaced: `backend/accounts/authentication.py`
 - Temporary password expires (72 h) and is invalid after the change or reset: `backend/accounts/serializers.py`
 - Forced change screen: `frontend/src/pages/ChangePasswordPage.jsx`
-- Demo video: «timestamp»
+- Demo video: 02:48–05:08
 
 **Forgot Password and Reset Password:**
 - Request + branded reset email: `backend/accounts/views.py` (`PasswordResetRequestView`)
 - Reset (link expires in 3 days, single use): `backend/accounts/serializers.py` (`PasswordResetConfirmSerializer`)
 - Pages: `frontend/src/pages/ForgotPasswordPage.jsx`, `frontend/src/pages/ResetPasswordPage.jsx`
-- Demo video: «timestamp»
+- Demo video: 05:08–06:17
 
 **Activity Logs and Audit Trail:**
 - Model (append-only) and fields: `backend/accounts/models.py` (`AuditLog`), migrations `0008` and `0013` (PostgreSQL trigger refusing edits and deletes)
 - Automatic recording + link to notifications: `backend/accounts/audit.py` (`log_action`)
 - Admin API with search and filters: `backend/accounts/audit_views.py`
 - Admin page: `frontend/src/pages/admin/ActivityLogsPage.jsx`
-- Demo video: «timestamp»
+- Demo video: 12:29–13:58
 
 **Automated tests:** `backend/accounts/tests.py` (classes `TemporaryPasswordTests`, `ActivityLogTests`, `RealtimeNotificationTests`, `DeadlineReminderCommandTests`) — 939 backend tests and 181 frontend tests pass.
 
@@ -79,8 +79,8 @@ Sample data: «say which procurements are in each state, e.g. one open for biddi
 
 ## File attachments
 
-- [ ] `Group«NN»_«ProjectName»_DemoVideo.mp4`
-- [ ] `Group«NN»_«ProjectName»_UserManual.pdf`
-- [ ] `Group«NN»_«ProjectName»_FeatureEvidence.pdf`
+- [ ] `Group«NN»_Procurechain_DemoVideo.mp4`
+- [ ] `Group«NN»_Procurechain_UserManual.pdf`
+- [ ] `Group«NN»_Procurechain_FeatureEvidence.pdf`
 - Android application (.apk): not applicable (web-based)
 - Windows application (.exe): not applicable (web-based)

@@ -1,4 +1,4 @@
-# E-Procurement Blockchain System
+# Procurechain: E-Procurement Blockchain System
 
 A full-stack procurement management web application built as a capstone project. It covers the complete lifecycle of a Philippine public procurement (RA 9184 terms: ABC, BAC Resolution, Notice of Award, Notice to Proceed) — from project creation and Head approval, to supplier bidding, BAC evaluation, contract awarding and public transparency reporting — with every lifecycle step fingerprinted on the Ethereum Sepolia testnet so the history is tamper-evident and publicly verifiable.
 
@@ -359,9 +359,9 @@ trail can be replayed and verified by anyone from the public portal — see
 
 | Name | Role and responsibilities |
 |------|---------------------------|
-| _(member name)_ | _(e.g. Project leader, backend developer)_ |
-| _(member name)_ | _(e.g. Frontend developer, UI/UX)_ |
-| _(member name)_ | _(e.g. Documentation, QA testing)_ |
+| Kenth Charles Repollo | Project Leader / Lead Developer: system design, backend, frontend and blockchain integration |
+| Jeff Mico Guerra | Documentation: user manual, technical documents and submission requirements |
+| Kurt John Philip Pacia | System Analyst: requirements, process analysis, diagrams and testing |
 
 Davao del Norte State College — Institute of Computing, BSIT 4C, A.Y. 2026–2027.
 
