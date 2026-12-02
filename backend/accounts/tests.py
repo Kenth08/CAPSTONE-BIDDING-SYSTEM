@@ -536,3 +536,42 @@ class DeadlineReminderCommandTests(APITestCase):
         self.assertEqual(old.status, Project.Status.CLOSED)
         self.assertTrue(Notification.objects.filter(user=admin, message__contains="PC-OLD").exists())
         self.assertTrue(AuditLog.objects.filter(action="system.deadline_reminders").exists())
+
+
+@override_settings(MFA_REQUIRED=False)
+class CreateTestAccountsCommandTests(APITestCase):
+    """The designated evaluator accounts (Section V of the final checklist)."""
+
+    def run_command(self, *args):
+        out = io.StringIO()
+        call_command("create_test_accounts", *args, stdout=out)
+        return {line.split()[-2]: line.split()[-1] for line in out.getvalue().splitlines()
+                if line.split() and line.split()[-2:-1] and line.split()[-2].startswith("test.")}
+
+    def test_accounts_sign_in_and_the_supplier_can_bid(self):
+        from procurement.document_requirements import missing_documents
+        from procurement.models import Supplier as _Supplier
+
+        cache.clear()
+        passwords = self.run_command()
+        self.assertEqual(set(passwords), {"test.admin", "test.head", "test.staff", "test.supplier"})
+        for username, password in passwords.items():
+            res = self.client.post("/api/auth/login/", {"username": username, "password": password}, format="json")
+            self.assertEqual(res.status_code, 200, (username, res.data))
+            self.assertFalse(res.data["user"]["must_change_password"])
+        admin = User.objects.get(username="test.admin")
+        self.assertFalse(admin.is_superuser or admin.is_staff)
+        supplier = _Supplier.objects.get(user__username="test.supplier")
+        self.assertEqual(supplier.qualification_status, _Supplier.Qualification.VERIFIED)
+        self.assertTrue(supplier.email_verified)
+        self.assertEqual(missing_documents(supplier, supplier.business_types), [])
+        self.assertTrue(AuditLog.objects.filter(action="system.test_accounts").exists())
+
+    def test_rerun_keeps_passwords_unless_reset(self):
+        first = self.run_command()
+        again = self.run_command()
+        self.assertTrue(all(v == "(unchanged)" for v in again.values()))
+        self.assertTrue(User.objects.get(username="test.head").check_password(first["test.head"]))
+        reset = self.run_command("--reset-passwords")
+        self.assertNotEqual(reset["test.head"], first["test.head"])
+        self.assertTrue(User.objects.get(username="test.head").check_password(reset["test.head"]))

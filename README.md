@@ -359,9 +359,9 @@ trail can be replayed and verified by anyone from the public portal — see
 
 | Name | Role and responsibilities |
 |------|---------------------------|
-| Kenth Charles Repollo | «role, e.g. Project leader, full-stack developer» |
-| Jeff Mico Guerra | «role» |
-| Kurt John Philip Pacia | «role» |
+| Kenth Charles Repollo | Project Leader / Lead Developer: system design, backend, frontend and blockchain integration |
+| Jeff Mico Guerra | Documentation: user manual, technical documents and submission requirements |
+| Kurt John Philip Pacia | System Analyst: requirements, process analysis, diagrams and testing |
 
 Davao del Norte State College — Institute of Computing, BSIT 4C, A.Y. 2026–2027.
 
