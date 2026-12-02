@@ -1,10 +1,8 @@
 # E-Procurement Blockchain System — User Manual
 
-> **How to turn this into the submitted PDF:** paste it into Word or Google Docs,
-> add the cover page (project logo, title, group, members, school, date), insert a
-> table of contents, and replace every **[Screenshot: …]** with a real screenshot
-> of the hosted system. Export as `Group«NN»_«ProjectName»_UserManual.pdf`. The
-> checklist requires actual screenshots that match the submitted system.
+> **Before submitting:** fill in the group details on the cover, and paste a screenshot of the
+> hosted system into every dashed box. The checklist requires actual screenshots that match
+> the submitted system. Name the file `Group«NN»_«ProjectName»_UserManual.pdf`.
 
 ---
 
