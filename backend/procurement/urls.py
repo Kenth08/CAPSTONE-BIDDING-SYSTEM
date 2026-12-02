@@ -2,6 +2,7 @@ from django.urls import path
 from rest_framework.routers import DefaultRouter
 
 from .locations import LocationListView
+from .realtime import NotificationStreamView
 
 from .bac_views import (
     BACStatusView,
@@ -46,6 +47,8 @@ router.register(r"bac/resolutions", ResolutionViewSet, basename="bac-resolution"
 # Public, unauthenticated endpoint (declared before the router so it isn't
 # shadowed by an authenticated route).
 urlpatterns = [
+    # Real-time notification events (Server-Sent Events) - procurement/realtime.py.
+    path("notifications/stream/", NotificationStreamView.as_view(), name="notification-stream"),
     path("categories/", CategoryView.as_view(), name="categories"),
     path("public/procurement/", PublicProcurementView.as_view(), name="public-procurement"),
     # Read-only dashboard summaries (see procurement/dashboard.py).

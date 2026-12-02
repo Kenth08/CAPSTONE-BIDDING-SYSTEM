@@ -38,11 +38,51 @@ def get_client_ip(request):
         return None
 
 
-def log_action(request, action, *, entity_type="", entity_id="", description="", user=None):
+# Module shown in the Activity Logs page, from the action's prefix.
+MODULES = {
+    "auth": "Authentication",
+    "user": "User Management",
+    "supplier": "Supplier Management",
+    "category": "Supplier Management",
+    "project": "Procurement Projects",
+    "bid": "Bidding",
+    "award": "Awards",
+    "bac": "BAC Committee",
+    "blockchain": "Blockchain",
+    "commitment": "Blockchain",
+    "file": "Documents",
+    "system": "System",
+}
+
+# Status, from the action's name, when the caller doesn't give one.
+_FAILED_MARKERS = ("_failed", "failed")
+_DENIED_MARKERS = ("denied", "_blocked", "_refused", "mismatch", "uncertain")
+
+
+def module_for(action):
+    prefix = (action or "").split(".", 1)[0]
+    return MODULES.get(prefix, prefix.replace("_", " ").title() or "System")
+
+
+def status_for(action):
+    name = (action or "").split(".", 1)[-1]
+    if name.endswith(_FAILED_MARKERS):
+        return "failed"
+    if any(m in name for m in _DENIED_MARKERS):
+        return "denied"
+    return "success"
+
+
+def log_action(request, action, *, entity_type="", entity_id="", description="", user=None,
+               status=None, notify=None, notify_message=None, notify_link=""):
     """Record one audit entry. Never raises.
 
     user defaults to request.user (when authenticated); pass it explicitly for
-    flows where request.user isn't set yet, such as login."""
+    flows where request.user isn't set yet, such as login.
+
+    `notify` (users) turns the entry into an in-app notification too, with
+    `notify_message` or the description as its text: the activity log and the
+    notification bell then show the same event."""
     try:
         if user is None and request is not None:
             candidate = getattr(request, "user", None)
@@ -50,7 +90,10 @@ def log_action(request, action, *, entity_type="", entity_id="", description="",
                 user = candidate
         AuditLog.objects.create(
             user=user,
+            user_role=(getattr(user, "role", "") or "")[:20] if user else "",
             action=action,
+            module=module_for(action)[:40],
+            status=(status or status_for(action))[:20],
             entity_type=entity_type,
             entity_id=str(entity_id) if entity_id not in (None, "") else "",
             description=(description or "")[:300],
@@ -58,3 +101,10 @@ def log_action(request, action, *, entity_type="", entity_id="", description="",
         )
     except Exception:  # pragma: no cover — auditing must never break the request
         logger.exception("Failed to write audit log for action %r", action)
+    if notify:
+        try:
+            from procurement.notifications import notify_users  # noqa: PLC0415 — avoid an import cycle
+
+            notify_users(notify, notify_message or description or action, notify_link)
+        except Exception:  # pragma: no cover
+            logger.exception("Failed to notify for audit action %r", action)

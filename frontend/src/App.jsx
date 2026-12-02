@@ -3,7 +3,7 @@ import { lazy, Suspense } from 'react'
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
 import LandingPage from './pages/LandingPage'
 import LoginPage from './pages/LoginPage'
-import { getToken, getRole } from './api'
+import { getToken, getRole, mustChangePassword } from './api'
 import { PageSkeleton } from './components/Skeleton'
 
 // Each page group is its own download, so nobody waits for the code of a role they
@@ -14,6 +14,7 @@ const HeadDashboard = lazy(() => import('./pages/HeadDashboard'))
 const BacDashboard = lazy(() => import('./pages/BacDashboard'))
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'))
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'))
+const ChangePasswordPage = lazy(() => import('./pages/ChangePasswordPage'))
 const VerifyEmailPage = lazy(() => import('./pages/VerifyEmailPage'))
 const SupplierRegister = lazy(() => import('./pages/SupplierRegister'))
 const PublicResultsPage = lazy(() => import('./pages/PublicResultsPage'))
@@ -41,6 +42,8 @@ function ProtectedRoute({ children, role }) {
   const token = getToken()
   const savedRole = getRole()
   if (!token) return <Navigate to="/login" replace />
+  // A temporary password must be replaced before any dashboard opens.
+  if (mustChangePassword()) return <Navigate to="/change-password" replace />
   if (savedRole !== role) return <Navigate to={`/${savedRole}`} replace />
   return children
 }
@@ -54,6 +57,7 @@ function App() {
           <Route path="/login"      element={<LoginPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password"  element={<ResetPasswordPage />} />
+          <Route path="/change-password" element={<ChangePasswordPage />} />
           <Route path="/verify-email"    element={<VerifyEmailPage />} />
           <Route path="/register"   element={<SupplierRegister />} />
           <Route path="/public"     element={<PublicResultsPage />} />

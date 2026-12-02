@@ -108,3 +108,17 @@
 @media (max-width: 640px) {
   .bac-card-head, .bac-card-body, .bac-list-row { padding-left: 14px; padding-right: 14px; }
 }
+
+/* ── Admin ▸ Activity Logs (pages/admin/ActivityLogsPage.jsx) ─────────────── */
+.audit-filters { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.audit-search { grid-column: 1 / -1; }
+.audit-search-box { position: relative; display: flex; align-items: center; }
+.audit-search-box svg { position: absolute; left: 10px; color: var(--text-faint); pointer-events: none; }
+.audit-search-box input { width: 100%; padding-left: 32px; }
+.audit-summary { justify-content: space-between; margin-top: 12px; }
+.audit-summary .bac-hint, .audit-pager .bac-hint { display: inline-flex; align-items: center; gap: 6px; }
+.audit-pager { border-top: 1px solid var(--border); }
+.audit-pager .bac-hint { margin-right: auto; }
+.audit-table { min-width: 720px; }
+.audit-table .audit-when { white-space: nowrap; }
+.audit-table code { font-size: var(--fs-micro); }

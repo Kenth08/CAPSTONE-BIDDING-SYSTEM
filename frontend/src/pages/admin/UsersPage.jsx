@@ -3,8 +3,8 @@
 // deactivates them. Accounts are never deleted (their records stay attributed),
 // roles never change, and Admin accounts are listed read-only.
 import { useEffect, useState } from 'react'
-import { Lock, UserCheck, UserPlus, UserX } from 'lucide-react'
-import { apiCreateManagedUser, apiListManagedUsers, apiUnlockAccount, apiUpdateManagedUser } from '../../api'
+import { Lock, Mail, UserCheck, UserPlus, UserX } from 'lucide-react'
+import { apiCreateManagedUser, apiListManagedUsers, apiResendCredentials, apiUnlockAccount, apiUpdateManagedUser } from '../../api'
 import PageHeader from '../../components/ui/PageHeader'
 import StatusBadge from '../../components/ui/StatusBadge'
 import ConfirmDialog from '../../components/ui/ConfirmDialog'
@@ -18,7 +18,7 @@ const ROLES = [
   { value: 'bac', label: 'BAC Committee' },
   { value: 'head', label: 'Head' },
 ]
-const EMPTY = { username: '', first_name: '', middle_name: '', last_name: '', email: '', role: 'staff', password: '' }
+const EMPTY = { username: '', first_name: '', middle_name: '', last_name: '', email: '', role: 'staff' }
 
 export default function UsersPage() {
   const [users, setUsers] = useState([])
@@ -42,7 +42,11 @@ export default function UsersPage() {
     setSaving(true); setError('')
     try {
       const user = await apiCreateManagedUser(form)
-      toast.success(`${user.role_label} account ${user.username} created. Give them the temporary password and ask them to change it.`)
+      if (user.credentials_emailed) {
+        toast.success(`${user.role_label} account ${user.username} created. A temporary password was emailed to ${user.email}; they must change it at first sign-in.`)
+      } else {
+        toast.error(`${user.username} was created, but the sign-in email could not be sent. Use “Send new password” once email is working.`)
+      }
       setForm(EMPTY); setShowForm(false)
       load()
     } catch (err) {
@@ -60,6 +64,19 @@ export default function UsersPage() {
       load()
     } catch (err) {
       toast.error(err.message || 'Could not change the account.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const resend = async (user) => {
+    setBusyId(user.id)
+    try {
+      const res = await apiResendCredentials(user.id)
+      toast.success(res.detail || `New sign-in details emailed to ${user.email}.`)
+      load()
+    } catch (err) {
+      toast.error(err.message || 'Could not send new sign-in details.')
     } finally {
       setBusyId(null)
     }
@@ -124,12 +141,11 @@ export default function UsersPage() {
                 <label htmlFor="nu-email">Email</label>
                 <input id="nu-email" type="email" value={form.email} onChange={set('email')} required autoComplete="off" />
               </div>
-              <div className="bac-field">
-                <label htmlFor="nu-pw">Temporary password</label>
-                <input id="nu-pw" type="text" value={form.password} onChange={set('password')} required autoComplete="new-password" />
-                <span className="bac-hint">At least 8 characters, not common or all numbers.</span>
-              </div>
             </div>
+            <p className="bac-hint">
+              <Mail size={12} aria-hidden="true" /> The system generates a secure temporary password and emails it
+              to this address. The person must change it the first time they sign in, and it expires after 72 hours.
+            </p>
             {error && <p className="bac-error" role="alert">{error}</p>}
             <div className="bac-actions">
               <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" onClick={() => { setShowForm(false); setError('') }}>Cancel</button>
@@ -164,6 +180,7 @@ export default function UsersPage() {
                     <td>
                       {u.is_active ? <StatusBadge tone="success" label="Active" /> : <StatusBadge tone="neutral" label="Deactivated" />}
                       {u.locked && <div><StatusBadge tone="warning" label="Locked" /></div>}
+                      {u.must_change_password && <div><StatusBadge tone="info" label="Temporary password" /></div>}
                     </td>
                     <td className="bac-hint">{u.last_login ? fmtDateTime(u.last_login) : 'Never'}</td>
                     <td>
@@ -172,6 +189,12 @@ export default function UsersPage() {
                           {u.locked && (
                             <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" disabled={busyId === u.id} onClick={() => unlock(u)}>
                               <Lock size={13} /> Unlock
+                            </button>
+                          )}
+                          {u.is_active && (
+                            <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" disabled={busyId === u.id}
+                              onClick={() => resend(u)} title="Email a new temporary password">
+                              <Mail size={13} /> Send new password
                             </button>
                           )}
                           {u.is_active ? (

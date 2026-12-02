@@ -95,21 +95,57 @@
 
 .nbell-item {
   display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  width: 100%;
-  text-align: left;
-  padding: 12px 16px;
-  border: none;
+  align-items: stretch;
   border-bottom: 1px solid var(--surface-muted);
   background: var(--surface);
-  cursor: default;
 }
 .nbell-item:last-child { border-bottom: none; }
-.nbell-item.clickable { cursor: pointer; }
-.nbell-item.clickable:hover, .nbell-item.clickable:focus-visible { background: var(--surface-muted); outline: none; }
 .nbell-item.unread { background: var(--c-primary-50); }
-.nbell-item.unread.clickable:hover { background: var(--c-primary-100); }
+
+.nbell-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  text-align: left;
+  padding: 12px 4px 12px 16px;
+  border: none;
+  background: transparent;
+  cursor: default;
+}
+.nbell-main.clickable { cursor: pointer; }
+.nbell-main.clickable:hover, .nbell-main:focus-visible { background: var(--surface-muted); outline: none; }
+.nbell-item.unread .nbell-main.clickable:hover { background: var(--c-primary-100); }
+
+.nbell-toggle {
+  flex-shrink: 0;
+  width: 36px;
+  border: none;
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.nbell-toggle:hover, .nbell-toggle:focus-visible { color: var(--c-primary-500); background: var(--surface-muted); outline: none; }
+
+.nbell-head-actions { display: inline-flex; align-items: center; gap: 8px; }
+.nbell-head .nbell-count { margin-left: 8px; }
+.nbell-live {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: var(--fs-micro); font-weight: 600; color: var(--text-faint);
+}
+.nbell-live.is-live { color: var(--c-primary-500); }
+.nbell-live.is-live svg { fill: currentColor; }
+.nbell-markall {
+  display: inline-flex; align-items: center; gap: 4px;
+  border: none; background: transparent; cursor: pointer;
+  font-size: var(--fs-micro); font-weight: 600; color: var(--c-primary-500);
+  padding: 2px 4px; border-radius: 6px;
+}
+.nbell-markall:hover, .nbell-markall:focus-visible { background: var(--surface-muted); outline: none; }
 
 .nbell-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; flex-shrink: 0; background: transparent; }
 .nbell-item.unread .nbell-dot { background: var(--c-primary-500); }

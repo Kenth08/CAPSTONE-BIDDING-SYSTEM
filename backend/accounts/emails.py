@@ -10,9 +10,11 @@ import logging
 
 from django.conf import settings
 from django.contrib.auth.tokens import PasswordResetTokenGenerator
-from django.core.mail import get_connection, send_mail
+from django.core.mail import get_connection
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
+
+from .mailer import send_branded_mail
 
 logger = logging.getLogger(__name__)
 
@@ -73,21 +75,21 @@ def send_verification_email(user):
     frontend = (settings.FRONTEND_URL or "http://localhost:3000").rstrip("/")
     link = f"{frontend}/verify-email?uid={uid}&token={token}"
     try:
-        send_mail(
-            subject="Verify your E-Procurement email address",
-            message=(
-                f"Hi {user.full_name or user.username},\n\n"
-                "Please confirm your email address to complete your supplier "
-                "registration. This link is valid for 3 days:\n\n"
-                f"{link}\n\n"
-                "If you didn't request this, you can safely ignore this email."
-            ),
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[user.email],
-            # False on purpose: the try/except around this logs the failure.
-            # fail_silently=True swallowed SMTP errors before the log line ran,
-            # so undelivered mail left no trace anywhere.
-            fail_silently=False,
+        send_branded_mail(
+            user.email,
+            "Verify your E-Procurement email address",
+            heading="Confirm your email address",
+            greeting=f"Hi {user.full_name or user.username},",
+            paragraphs=[
+                "Thank you for registering as a supplier. Please confirm that this email "
+                "address belongs to you to complete your registration.",
+                "Your account can't be approved by the procurement office until your "
+                "email address is confirmed.",
+            ],
+            action_url=link,
+            action_label="Verify my email address",
+            notes=["This link is valid for 3 days and can be used only once."],
+            footer_note="If you didn't create an account, you can safely ignore this email.",
         )
     except Exception:
         logger.exception("Failed to send verification email to user %s", user.pk)

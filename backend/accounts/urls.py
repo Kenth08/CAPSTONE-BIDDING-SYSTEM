@@ -1,8 +1,9 @@
 from django.urls import path
 from rest_framework_simplejwt.views import TokenRefreshView
 
+from .audit_views import AuditLogFiltersView, AuditLogListView
 from .idempotency import RequestOutcomeView
-from .user_admin import ManagedUserDetailView, ManagedUserListCreateView
+from .user_admin import ManagedUserDetailView, ManagedUserListCreateView, ResendCredentialsView
 from .views import (
     AdminAssistedSupplierRegisterView,
     ChangePasswordView,
@@ -35,6 +36,9 @@ urlpatterns = [
     path("verify-email/resend/", ResendVerificationEmailView.as_view(), name="verify-email-resend"),
     path("users/", ManagedUserListCreateView.as_view(), name="managed-users"),
     path("users/<int:pk>/", ManagedUserDetailView.as_view(), name="managed-user"),
+    path("users/<int:pk>/resend-credentials/", ResendCredentialsView.as_view(), name="resend-credentials"),
     path("users/<int:pk>/unlock/", UnlockAccountView.as_view(), name="unlock-account"),
+    path("audit-logs/", AuditLogListView.as_view(), name="audit-logs"),
+    path("audit-logs/filters/", AuditLogFiltersView.as_view(), name="audit-log-filters"),
     path("requests/<str:key>/", RequestOutcomeView.as_view(), name="request-outcome"),
 ]

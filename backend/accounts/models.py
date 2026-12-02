@@ -38,6 +38,13 @@ class User(AbstractUser):
     mfa_enabled = models.BooleanField(default=False, db_default=False)
     mfa_secret = models.TextField(blank=True, default="", db_default="")
     mfa_last_step = models.BigIntegerField(null=True, blank=True)
+    # Accounts the Admin creates get a generated temporary password by email
+    # (accounts/user_admin.py). Until it is replaced the account can only change
+    # its password (accounts/authentication.py), and the temporary password
+    # stops working at temp_password_expires_at. Cleared by a password change
+    # or a reset. db_default so the previous release can still insert users.
+    must_change_password = models.BooleanField(default=False, db_default=False)
+    temp_password_expires_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self):
         return f"{self.username} ({self.role})"
@@ -101,6 +108,12 @@ class AuditLog(models.Model):
     entity_type = models.CharField(max_length=50, blank=True)  # e.g. "Project", "Bid"
     entity_id = models.CharField(max_length=64, blank=True)  # affected record's PK
     description = models.CharField(max_length=300, blank=True)  # human-readable summary
+    # The actor's role WHEN they acted (a later role change must not rewrite
+    # history), the module the action belongs to, and how it ended. Filled by
+    # log_action; older rows have "" and are labelled from `action` on read.
+    user_role = models.CharField(max_length=20, blank=True, default="", db_default="")
+    module = models.CharField(max_length=40, blank=True, default="", db_default="")
+    status = models.CharField(max_length=20, blank=True, default="success", db_default="success")
     ip_address = models.GenericIPAddressField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

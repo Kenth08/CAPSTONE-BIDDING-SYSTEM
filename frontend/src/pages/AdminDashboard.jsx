@@ -2,7 +2,7 @@ import { lazy, Suspense, useState, useEffect, useRef } from 'react'
 import { ws, useBacStatus, canPrepare } from '../utils/workspace'
 import { Routes, Route, useLocation, useNavigate } from 'react-router-dom'
 import {
-  LayoutDashboard, FolderOpen, Calendar, Users, Pencil, Award, BarChart2, LogOut, Shield, Gavel, ScrollText, UserCog, Landmark,
+  LayoutDashboard, FolderOpen, Calendar, Users, Pencil, Award, BarChart2, LogOut, Shield, Gavel, ScrollText, UserCog, Landmark, History,
 } from 'lucide-react'
 import { apiLogout } from '../api'
 import AppSidebar from '../components/shell/AppSidebar'
@@ -23,6 +23,7 @@ const BidEvaluationPage = lazy(() => import('./admin/BidEvaluationPage'))
 const AwardsPage = lazy(() => import('./admin/AwardsPage'))
 const ReportsPage = lazy(() => import('./admin/ReportsPage'))
 const UsersPage = lazy(() => import('./admin/UsersPage'))
+const ActivityLogsPage = lazy(() => import('./admin/ActivityLogsPage'))
 const BacCommitteePage = lazy(() => import('./admin/BacCommitteePage'))
 const BacRecordsPage = lazy(() => import('./bac/BacRecordsPage'))
 const BacMeetingsPage = lazy(() => import('./staff/BacMeetingsPage'))
@@ -51,6 +52,7 @@ function navSections(role, workflowOn) {
     ] : []),
     { icon: Users,     label: 'Suppliers', to: ws('/suppliers') },
     { icon: BarChart2, label: 'Reports',   to: ws('/reports') },
+    ...(role === 'admin' ? [{ icon: History, label: 'Activity Logs', to: ws('/activity-logs') }] : []),
   ]
   return [
     { label: 'Overview', items: [{ icon: LayoutDashboard, label: 'Dashboard', to: ws('') }] },
@@ -89,6 +91,7 @@ export default function AdminDashboard({ workspace = 'admin' }) {
     '/awards':    'Awards',
     '/reports':   'Reports',
     '/users':     'Users',
+    '/activity-logs': 'Activity Logs',
     '/bac-committee': 'BAC Committee',
     '/bac-records':   'BAC Records',
     '/bac-meetings':  'BAC Meetings',
@@ -102,7 +105,7 @@ export default function AdminDashboard({ workspace = 'admin' }) {
   const CRUMB_SECTIONS = {
     projects: 'Projects', planning: 'Planning', suppliers: 'Suppliers',
     bids: 'Bids', awards: 'Awards', reports: 'Reports', record: 'Procurement Record',
-    users: 'Users', 'bac-committee': 'BAC Committee', 'bac-records': 'BAC Records', 'bac-meetings': 'BAC Meetings',
+    users: 'Users', 'activity-logs': 'Activity Logs', 'bac-committee': 'BAC Committee', 'bac-records': 'BAC Records', 'bac-meetings': 'BAC Meetings',
   }
   const [, , section, sub] = loc.pathname.split('/')
   const crumbs = [{ label: workspace === 'staff' ? 'Staff' : 'Admin', to: base }]
@@ -157,6 +160,7 @@ export default function AdminDashboard({ workspace = 'admin' }) {
             <Route path="record/:id/anchor/:anchorId" element={<ProjectAnchorDetailPage className="ad-content" />} />
             <Route path="reports"   element={<ReportsPage />} />
             {workspace === 'admin' && <Route path="users" element={<UsersPage />} />}
+            {workspace === 'admin' && <Route path="activity-logs" element={<ActivityLogsPage />} />}
             {workspace === 'admin' && <Route path="bac-committee" element={<BacCommitteePage />} />}
             {workspace === 'admin' && <Route path="bac-records" element={<BacRecordsPage className="ad-content" />} />}
             {workspace === 'staff' && <Route path="bac-meetings" element={<BacMeetingsPage />} />}

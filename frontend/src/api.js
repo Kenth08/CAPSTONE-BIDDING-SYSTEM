@@ -3,6 +3,7 @@ import { protectedFilePath } from './utils/fileUrls'
 import { LOST_ANSWER_STATUSES, newRequestKey, waitForOutcome } from './utils/requestOutcome'
 import { clearRecentGets, recentGet } from './utils/requestCache'
 import { onSessionReset, resetSessionCache } from './utils/sessionCache'
+import { createSSEParser } from './utils/sse'
 
 // Answers belong to whoever was signed in when they were requested.
 onSessionReset(clearRecentGets)
@@ -463,9 +464,63 @@ async function sendRequest(path, options) {
   }
   if (!res.ok) {
     const err = await res.json().catch(() => null)
+    if (res.status === 403 && err?.code === 'password_change_required') onPasswordChangeRequired()
     throw new Error(readError(err, `Request failed (${res.status}).`))
   }
   return res.status === 204 ? null : res.json()
+}
+
+// ── Required password change ──────────────────────────────────────────────────
+// An account created by the Admin signs in with an emailed temporary password and
+// must choose its own before anything else works (backend accounts/authentication.py).
+export const mustChangePassword = () => {
+  try { return !!JSON.parse(localStorage.getItem('user') || '{}').must_change_password } catch { return false }
+}
+
+export function updateStoredUser(changes) {
+  try {
+    const user = { ...JSON.parse(localStorage.getItem('user') || '{}'), ...changes }
+    localStorage.setItem('user', JSON.stringify(user))
+  } catch { /* blocked storage */ }
+}
+
+function onPasswordChangeRequired() {
+  updateStoredUser({ must_change_password: true })
+  if (typeof window !== 'undefined' && window.location.pathname !== '/change-password') {
+    window.location.assign('/change-password')
+  }
+}
+
+// ── Real-time notifications (Server-Sent Events) ─────────────────────────────
+// Reads GET /notifications/stream/ with fetch so the JWT stays in the header (an
+// EventSource would need it in the URL). Calls onEvent(name, data) for each event
+// and resolves when the server ends the stream (every ~25 s; the caller reconnects).
+// Rejects with err.status set when the stream can't be opened (503 = busy: poll).
+export async function apiNotificationStream({ onEvent, signal }) {
+  const open = (token) => fetch(`${API_URL}/notifications/stream/`, {
+    headers: { Accept: 'text/event-stream', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    cache: 'no-store',
+    signal,
+  })
+  let res = await open(getToken())
+  if (res.status === 401) {
+    const renewed = await refreshAccessToken()
+    if (renewed) res = await open(renewed)
+  }
+  if (!res.ok || !res.body) {
+    const err = await res.json().catch(() => null)
+    if (res.status === 403 && err?.code === 'password_change_required') onPasswordChangeRequired()
+    const error = new Error(readError(err, `Live updates unavailable (${res.status}).`))
+    error.status = res.status
+    throw error
+  }
+  const feed = createSSEParser(onEvent)
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) return
+    feed(value)
+  }
 }
 
 // ── Protected files ───────────────────────────────────────────────────────────
@@ -590,6 +645,7 @@ export const apiUploadCategoryDocuments = (formData) =>
   apiUpload('/suppliers/me/category-documents/', formData)
 
 // ── Account settings (any role) ─────────────────────────────────────────────
+// Resolves to { detail, user }; the user no longer has must_change_password.
 export const apiChangePassword = (currentPassword, newPassword) =>
   apiFetch('/auth/password/change/', {
     method: 'POST',
@@ -739,6 +795,23 @@ export const apiAnchorNextPending = () =>
 export const apiListNotifications = () => apiFetch('/notifications/', { fresh: true })
 export const apiMarkNotificationsRead = () =>
   apiFetch('/notifications/mark-read/', { method: 'POST', body: '{}' })
+export const apiMarkNotificationRead = (id) =>
+  apiFetch(`/notifications/${id}/read/`, { method: 'POST', body: '{}' })
+export const apiMarkNotificationUnread = (id) =>
+  apiFetch(`/notifications/${id}/unread/`, { method: 'POST', body: '{}' })
+
+// ── Activity Logs and Audit Trail (Admin) ─────────────────────────────────────
+// params: { q, role, module, action, status, date_from, date_to, page, page_size }
+// → { count, next, previous, results: [...] }
+export const apiAuditLogs = (params = {}) => {
+  const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null))
+  return apiFetch(`/auth/audit-logs/?${qs}`, { fresh: true })
+}
+export const apiAuditLogFilters = () => apiFetch('/auth/audit-logs/filters/', { fresh: true })
+
+// Admin: email a new generated temporary password to a Staff, BAC or Head account.
+export const apiResendCredentials = (userId) =>
+  apiFetch(`/auth/users/${userId}/resend-credentials/`, { method: 'POST', body: '{}' })
 
 // ── Separation of duties: accounts, BAC Committee, Head award approval ─────────
 // (backend/procurement/bac_views.py, accounts/user_admin.py). The BAC endpoints

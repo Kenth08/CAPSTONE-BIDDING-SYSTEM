@@ -1,8 +1,12 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Bell, BellOff } from 'lucide-react'
-import { apiListNotifications, apiMarkNotificationsRead } from '../api'
+import { Bell, BellOff, Check, CheckCheck, Circle } from 'lucide-react'
+import {
+  apiListNotifications, apiMarkNotificationsRead, apiMarkNotificationRead,
+  apiMarkNotificationUnread, apiNotificationStream,
+} from '../api'
 import { linkForRole } from '../utils/workspace'
+import { toast } from './ui/Toaster'
 import './NotificationBell.css'
 
 // Action verbs that follow an actor name (e.g. "pacia company submitted a bid on ...")
@@ -17,6 +21,7 @@ function highlightMessage(message) {
   const parts = []
   let lastIndex = 0
   let match
+  ENTITY_RE.lastIndex = 0
   while ((match = ENTITY_RE.exec(message)) !== null) {
     if (match.index > lastIndex) parts.push(message.slice(lastIndex, match.index))
     parts.push(<strong key={match.index}>{match[0]}</strong>)
@@ -26,41 +31,96 @@ function highlightMessage(message) {
   return parts
 }
 
-// Shared bell used by every dashboard. Fetches the signed-in user's own
-// notifications (the API scopes them server-side), polls so new ones appear
-// without a manual refresh, and marks them read when the dropdown is opened.
+// How long to wait before trying the live stream again after it failed, and how
+// often to poll meanwhile (the fallback when the stream is busy or blocked).
+const RETRY_MS = 30_000
+const FALLBACK_POLL_MS = 15_000
+
+// Shared bell used by every dashboard. New notifications arrive in REAL TIME:
+// the server pushes an event over Server-Sent Events (backend procurement/realtime.py)
+// the moment one is created, and the list, unread badge and a toast update with
+// no page reload. If the stream can't be opened, the bell polls instead.
 export default function NotificationBell() {
   const [items, setItems] = useState([])
   const [open, setOpen] = useState(false)
+  const [live, setLive] = useState(false)
   const navigate = useNavigate()
-  const timer = useRef(null)
+  const latestSeen = useRef(null)   // newest id already shown, so only new ones toast
 
-  const load = () => { apiListNotifications().then(setItems).catch(() => {}) }
+  const load = useCallback(() => apiListNotifications().then((rows) => {
+    setItems(rows)
+    if (rows.length && latestSeen.current === null) latestSeen.current = rows[0].id
+    return rows
+  }).catch(() => []), [])
 
-  useEffect(() => {
-    load()
-    // Every 30s, and not for tabs nobody is looking at: each check takes a slot on
-    // the server that a page someone is waiting for could be using.
-    const refreshIfVisible = () => { if (!document.hidden) load() }
-    timer.current = setInterval(refreshIfVisible, 30000)
-    document.addEventListener('visibilitychange', refreshIfVisible)
-    return () => {
-      clearInterval(timer.current)
-      document.removeEventListener('visibilitychange', refreshIfVisible)
-    }
+  // Toast notifications that arrived since the last one we showed.
+  const announce = useCallback((fresh = []) => {
+    const newer = fresh.filter((n) => latestSeen.current === null || n.id > latestSeen.current)
+    if (!newer.length) return
+    latestSeen.current = Math.max(...newer.map((n) => n.id))
+    newer.slice(0, 3).reverse().forEach((n) => toast.info(n.message))
   }, [])
 
-  const unread = items.filter(n => !n.is_read).length
+  useEffect(() => {
+    let stopped = false
+    let controller = null
+    let pollTimer = null
+    let retryTimer = null
 
-  const toggle = () => {
-    const next = !open
-    setOpen(next)
-    if (next && unread > 0) {
-      apiMarkNotificationsRead()
-        .then(() => setItems(prev => prev.map(n => ({ ...n, is_read: true }))))
-        .catch(() => {})
+    const poll = () => load().then((rows) => announce(rows.filter((n) => !n.is_read)))
+
+    const connect = async () => {
+      if (stopped || document.hidden) return
+      controller = new AbortController()
+      try {
+        await apiNotificationStream({
+          signal: controller.signal,
+          onEvent: (name, data) => {
+            if (name === 'hello') setLive(true)
+            if (name === 'notifications') {
+              announce(data.new || [])
+              load()
+            }
+          },
+        })
+        // The server ends each stream after ~25 s: reconnect straight away.
+        if (!stopped) connect()
+      } catch (err) {
+        if (stopped || err.name === 'AbortError') return
+        setLive(false)
+        // Busy, offline or blocked: poll until the stream can be tried again.
+        poll()
+        clearInterval(pollTimer)
+        pollTimer = setInterval(() => { if (!document.hidden) poll() }, FALLBACK_POLL_MS)
+        clearTimeout(retryTimer)
+        retryTimer = setTimeout(() => { clearInterval(pollTimer); connect() }, RETRY_MS)
+      }
     }
-  }
+
+    // A hidden tab holds no connection; coming back catches up and reconnects.
+    const onVisibility = () => {
+      if (document.hidden) {
+        controller?.abort()
+        setLive(false)
+      } else {
+        load()
+        connect()
+      }
+    }
+
+    load()
+    connect()
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      stopped = true
+      controller?.abort()
+      clearInterval(pollTimer)
+      clearTimeout(retryTimer)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [load, announce])
+
+  const unread = items.filter(n => !n.is_read).length
 
   // Esc closes the panel.
   useEffect(() => {
@@ -70,16 +130,29 @@ export default function NotificationBell() {
     return () => window.removeEventListener('keydown', onKey)
   }, [open])
 
-  const go = (link) => {
+  const setRead = (n, value) => {
+    setItems(prev => prev.map(x => x.id === n.id ? { ...x, is_read: value } : x))
+    const call = value ? apiMarkNotificationRead : apiMarkNotificationUnread
+    call(n.id).catch(() => setItems(prev => prev.map(x => x.id === n.id ? { ...x, is_read: !value } : x)))
+  }
+
+  const markAll = () => {
+    apiMarkNotificationsRead()
+      .then(() => setItems(prev => prev.map(n => ({ ...n, is_read: true }))))
+      .catch(() => {})
+  }
+
+  const go = (n) => {
+    if (!n.is_read) setRead(n, true)
     setOpen(false)
-    if (link) navigate(linkForRole(link))
+    if (n.link) navigate(linkForRole(n.link))
   }
 
   return (
     <div className="nbell-wrap">
       <button
         className={`nbell-btn${open ? ' is-open' : ''}`}
-        onClick={toggle}
+        onClick={() => setOpen(o => !o)}
         aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
         aria-expanded={open}
         aria-haspopup="dialog"
@@ -92,8 +165,20 @@ export default function NotificationBell() {
           <div className="nbell-backdrop" onClick={() => setOpen(false)} />
           <div className="nbell-dropdown" role="dialog" aria-label="Notifications">
             <div className="nbell-head">
-              <span>Notifications</span>
-              {items.length > 0 && <span className="nbell-count">{items.length}</span>}
+              <span>
+                Notifications
+                {unread > 0 && <span className="nbell-count">{unread} unread</span>}
+              </span>
+              <span className="nbell-head-actions">
+                <span className={`nbell-live${live ? ' is-live' : ''}`} title={live ? 'Live: new notifications appear instantly' : 'Reconnecting…'}>
+                  <Circle size={7} aria-hidden="true" /> {live ? 'Live' : 'Offline'}
+                </span>
+                {unread > 0 && (
+                  <button type="button" className="nbell-markall" onClick={markAll}>
+                    <CheckCheck size={13} aria-hidden="true" /> Mark all read
+                  </button>
+                )}
+              </span>
             </div>
             {items.length === 0 ? (
               <div className="nbell-empty">
@@ -104,17 +189,24 @@ export default function NotificationBell() {
             ) : (
               <div className="nbell-list">
                 {items.map(n => (
-                  <button
-                    key={n.id}
-                    className={`nbell-item${n.is_read ? '' : ' unread'}${n.link ? ' clickable' : ''}`}
-                    onClick={() => go(n.link)}
-                  >
-                    <span className="nbell-dot" aria-hidden="true" />
-                    <span className="nbell-body">
-                      <span className="nbell-msg">{highlightMessage(n.message)}</span>
-                      <span className="nbell-time">{new Date(n.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
-                    </span>
-                  </button>
+                  <div key={n.id} className={`nbell-item${n.is_read ? '' : ' unread'}`}>
+                    <button type="button" className={`nbell-main${n.link ? ' clickable' : ''}`} onClick={() => go(n)}>
+                      <span className="nbell-dot" aria-hidden="true" />
+                      <span className="nbell-body">
+                        <span className="nbell-msg">{highlightMessage(n.message)}</span>
+                        <span className="nbell-time">{new Date(n.created_at).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="nbell-toggle"
+                      onClick={() => setRead(n, !n.is_read)}
+                      title={n.is_read ? 'Mark as unread' : 'Mark as read'}
+                      aria-label={n.is_read ? 'Mark as unread' : 'Mark as read'}
+                    >
+                      {n.is_read ? <Circle size={12} /> : <Check size={14} />}
+                    </button>
+                  </div>
                 ))}
               </div>
             )}

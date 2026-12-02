@@ -1629,7 +1629,7 @@ class MailOutageIsReportedTests(APITestCase):
                     "tax_clearance_certificate", "audited_financial_statements",
                     "bank_reference_letter", "authorization_letter"):
             payload[key] = dummy_pdf(f"{key}.pdf")
-        with mock.patch("accounts.emails.send_mail", side_effect=OSError("smtp blocked")):
+        with mock.patch("accounts.emails.send_branded_mail", side_effect=OSError("smtp blocked")):
             with self.assertLogs("accounts.emails", level="ERROR"):
                 res = self.client.post("/api/auth/register/supplier/", payload, format="multipart")
         self.assertEqual(res.status_code, status.HTTP_201_CREATED)

@@ -158,13 +158,13 @@ class EmailVerificationTests(APITestCase):
         # It used to answer "sent" even when the mail server refused the
         # message, so suppliers waited for an email that never came.
         self.client.force_authenticate(user=self.user)
-        with mock.patch("accounts.emails.send_mail", side_effect=OSError("network unreachable")):
+        with mock.patch("accounts.emails.send_branded_mail", side_effect=OSError("network unreachable")):
             res = self.client.post("/api/auth/verify-email/resend/", {}, format="json")
         self.assertEqual(res.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
         self.assertIn("couldn't send", res.data["detail"])
 
     def test_helper_returns_false_instead_of_raising_when_sending_fails(self):
-        with mock.patch("accounts.emails.send_mail", side_effect=OSError("network unreachable")):
+        with mock.patch("accounts.emails.send_branded_mail", side_effect=OSError("network unreachable")):
             from .emails import send_verification_email
             self.assertFalse(send_verification_email(self.user))
 
@@ -249,3 +249,290 @@ class LoginTests(APITestCase):
             "/api/auth/login/", {"username": "nobody", "password": "x"}, format="json"
         )
         self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+# ── Final submission requirements ───────────────────────────────────────────────
+# Admin-created accounts (generated temporary password, emailed, forced change),
+# branded email templates, activity logs and real-time notifications.
+
+from datetime import timedelta as _timedelta  # noqa: E402
+
+from django.core.management import call_command  # noqa: E402
+from django.utils import timezone as _tz  # noqa: E402
+
+from procurement.models import Notification, Project  # noqa: E402
+
+from .models import AuditLog, AuditLogImmutable  # noqa: E402
+
+
+@override_settings(MFA_REQUIRED=False)
+class TemporaryPasswordTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        self.admin = User.objects.create_user("chief", "chief@example.com", "Admin-Pass-123!",
+                                              role=User.Role.ADMIN)
+
+    def create_staff(self):
+        self.client.force_authenticate(user=self.admin)
+        res = self.client.post("/api/auth/users/", {
+            "username": "newstaff", "email": "newstaff@example.com",
+            "first_name": "New", "last_name": "Staff", "role": "staff",
+            "password": "the-admin-cannot-choose-this"}, format="json")
+        self.client.force_authenticate(user=None)
+        self.assertEqual(res.status_code, 201, res.data)
+        return res
+
+    def temp_password(self):
+        body = mail.outbox[-1].body
+        return body.split("Temporary password: ", 1)[1].splitlines()[0].strip()
+
+    def login(self, password, username="newstaff"):
+        return self.client.post("/api/auth/login/", {"username": username, "password": password},
+                                format="json")
+
+    def bearer(self, access):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
+
+    def test_admin_created_account_gets_generated_password_by_branded_email(self):
+        res = self.create_staff()
+        self.assertTrue(res.data["credentials_emailed"])
+        self.assertTrue(res.data["must_change_password"])
+        user = User.objects.get(username="newstaff")
+        self.assertFalse(user.check_password("the-admin-cannot-choose-this"))
+        self.assertTrue(user.must_change_password)
+        self.assertIsNotNone(user.temp_password_expires_at)
+
+        message = mail.outbox[-1]
+        self.assertEqual(message.to, ["newstaff@example.com"])
+        html = message.alternatives[0][0]
+        self.assertIn("E-Procurement Blockchain System", html)
+        self.assertIn("email-logo.png", html)
+        self.assertIn("#10b981", html)
+        password = self.temp_password()
+        self.assertIn(password, html)
+        self.assertTrue(user.check_password(password))
+        self.assertTrue(AuditLog.objects.filter(action="user.created", user=self.admin).exists())
+
+    def test_temporary_password_only_allows_a_password_change(self):
+        self.create_staff()
+        password = self.temp_password()
+        res = self.login(password)
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertTrue(res.data["user"]["must_change_password"])
+        self.bearer(res.data["access"])
+
+        blocked = self.client.get("/api/notifications/")
+        self.assertEqual(blocked.status_code, 403)
+        self.assertEqual(blocked.data["code"], "password_change_required")
+        self.assertEqual(self.client.get("/api/projects/").status_code, 403)
+        self.assertEqual(self.client.get("/api/auth/me/").status_code, 200)
+
+        same = self.client.post("/api/auth/password/change/",
+                                {"current_password": password, "new_password": password}, format="json")
+        self.assertEqual(same.status_code, 400)
+        changed = self.client.post("/api/auth/password/change/", {
+            "current_password": password, "new_password": "My-Own-Secret-2026"}, format="json")
+        self.assertEqual(changed.status_code, 200, changed.data)
+        self.assertFalse(changed.data["user"]["must_change_password"])
+        self.assertEqual(self.client.get("/api/notifications/").status_code, 200)
+
+        user = User.objects.get(username="newstaff")
+        self.assertFalse(user.must_change_password)
+        self.assertIsNone(user.temp_password_expires_at)
+        # The emailed temporary password is now useless.
+        self.client.credentials()
+        self.assertEqual(self.login(password).status_code, 400)
+        self.assertEqual(self.login("My-Own-Secret-2026").status_code, 200)
+        # Logged, and the user is told in the bell.
+        self.assertTrue(AuditLog.objects.filter(action="auth.password_changed", user=user).exists())
+        self.assertTrue(Notification.objects.filter(user=user, message__contains="password was changed").exists())
+
+    def test_expired_temporary_password_is_refused(self):
+        self.create_staff()
+        password = self.temp_password()
+        User.objects.filter(username="newstaff").update(
+            temp_password_expires_at=_tz.now() - _timedelta(minutes=1))
+        res = self.login(password)
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("expired", str(res.data))
+
+    def test_resend_credentials_replaces_the_temporary_password(self):
+        self.create_staff()
+        first = self.temp_password()
+        user = User.objects.get(username="newstaff")
+        self.client.force_authenticate(user=self.admin)
+        res = self.client.post(f"/api/auth/users/{user.id}/resend-credentials/")
+        self.assertEqual(res.status_code, 200, res.data)
+        second = self.temp_password()
+        self.assertNotEqual(first, second)
+        user.refresh_from_db()
+        self.assertFalse(user.check_password(first))
+        self.assertTrue(user.check_password(second))
+        supplier = User.objects.create_user("supp", "s@example.com", "x-Pass-123!", role=User.Role.SUPPLIER)
+        self.assertEqual(self.client.post(f"/api/auth/users/{supplier.id}/resend-credentials/").status_code, 404)
+
+    def test_password_reset_clears_the_required_change(self):
+        self.create_staff()
+        user = User.objects.get(username="newstaff")
+        mail.outbox.clear()
+        res = self.client.post("/api/auth/password/reset/", {"email": "newstaff@example.com"}, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+        html = mail.outbox[0].alternatives[0][0]
+        self.assertIn("Reset my password", html)
+        link = mail.outbox[0].body.split("Reset my password: ", 1)[1].split()[0]
+        uid = link.split("uid=")[1].split("&")[0]
+        token = link.split("token=")[1]
+        done = self.client.post("/api/auth/password/reset/confirm/",
+                                {"uid": uid, "token": token, "new_password": "Reset-Secret-2026"}, format="json")
+        self.assertEqual(done.status_code, 200, done.data)
+        user.refresh_from_db()
+        self.assertFalse(user.must_change_password)
+        # Single use: the same link no longer works.
+        again = self.client.post("/api/auth/password/reset/confirm/",
+                                 {"uid": uid, "token": token, "new_password": "Other-Secret-2026"}, format="json")
+        self.assertEqual(again.status_code, 400)
+        self.assertTrue(AuditLog.objects.filter(action="auth.password_reset", user=user).exists())
+
+
+class ActivityLogTests(APITestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user("chief", "chief@example.com", "x-Pass-123!", role=User.Role.ADMIN)
+        self.supplier = User.objects.create_user("supp", "s@example.com", "x-Pass-123!", role=User.Role.SUPPLIER)
+        from .audit import log_action
+        log_action(None, "auth.login", user=self.supplier, entity_type="User", entity_id=self.supplier.id,
+                   description="supp logged in.")
+        log_action(None, "auth.login_failed", user=self.supplier, entity_type="User",
+                   description="Failed sign-in for supp.")
+        log_action(None, "project.published", user=self.admin, entity_type="Project", entity_id=7,
+                   description="Published PC-TEST for bidding.")
+
+    def test_entries_record_role_module_and_status(self):
+        entry = AuditLog.objects.get(action="auth.login_failed")
+        self.assertEqual((entry.user_role, entry.module, entry.status),
+                         ("supplier", "Authentication", "failed"))
+        published = AuditLog.objects.get(action="project.published")
+        self.assertEqual((published.user_role, published.module, published.status),
+                         ("admin", "Procurement Projects", "success"))
+
+    def test_only_the_admin_can_read_the_logs(self):
+        self.client.force_authenticate(user=self.supplier)
+        self.assertEqual(self.client.get("/api/auth/audit-logs/").status_code, 403)
+        self.client.force_authenticate(user=self.admin)
+        res = self.client.get("/api/auth/audit-logs/")
+        self.assertEqual(res.status_code, 200)
+        # The three entries above, plus the supplier's refused request itself.
+        self.assertEqual(res.data["count"], 4)
+        self.assertEqual(res.data["results"][0]["action"], "auth.permission_denied")
+        self.assertEqual(res.data["results"][0]["status"], "denied")
+        row = res.data["results"][0]
+        for key in ("username", "role_label", "action", "module", "description", "created_at", "status"):
+            self.assertIn(key, row)
+
+    def test_search_and_filters(self):
+        self.client.force_authenticate(user=self.admin)
+        get = lambda **q: self.client.get("/api/auth/audit-logs/", q).data  # noqa: E731
+        self.assertEqual(get(q="PC-TEST")["count"], 1)
+        self.assertEqual(get(role="supplier")["count"], 2)
+        self.assertEqual(get(status="failed")["count"], 1)
+        self.assertEqual(get(module="Authentication")["count"], 2)
+        self.assertEqual(get(action="project.published")["count"], 1)
+        today = _tz.localdate().isoformat()
+        self.assertEqual(get(date_from=today, date_to=today)["count"], 3)
+        self.assertEqual(get(date_to="2000-01-01")["count"], 0)
+        filters = self.client.get("/api/auth/audit-logs/filters/").data
+        self.assertIn("Authentication", filters["modules"])
+
+    def test_logs_cannot_be_changed_or_deleted(self):
+        entry = AuditLog.objects.first()
+        entry.description = "rewritten"
+        with self.assertRaises(AuditLogImmutable):
+            entry.save()
+        with self.assertRaises(AuditLogImmutable):
+            AuditLog.objects.all().delete()
+        self.client.force_authenticate(user=self.admin)
+        self.assertEqual(self.client.delete(f"/api/auth/audit-logs/{entry.id}/").status_code, 404)
+
+    def test_a_logged_activity_can_notify(self):
+        from .audit import log_action
+        log_action(None, "user.updated", user=self.admin, description="Updated someone.",
+                   notify=[self.supplier], notify_message="Your account was updated.")
+        self.assertTrue(Notification.objects.filter(user=self.supplier, message="Your account was updated.").exists())
+
+
+class RealtimeNotificationTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("supp", "s@example.com", "x-Pass-123!", role=User.Role.SUPPLIER)
+        self.other = User.objects.create_user("other", "o@example.com", "x-Pass-123!", role=User.Role.SUPPLIER)
+
+    def test_stream_pushes_a_new_notification_without_a_reload(self):
+        from procurement.realtime import stream_events
+        now = [0.0]
+
+        def fake_sleep(seconds):
+            now[0] += seconds
+            if now[0] == 2:   # a notification arrives while the stream is open
+                Notification.objects.create(user=self.user, message="Your bid was received.")
+
+        events = list(stream_events(self.user.pk, seconds=5, interval=1, sleep=fake_sleep,
+                                    clock=lambda: now[0]))
+        text = "".join(events)
+        self.assertIn("event: hello", text)
+        pushed = [e for e in events if e.startswith("event: notifications")]
+        self.assertEqual(len(pushed), 1)
+        data = json.loads(pushed[0].split("data: ", 1)[1])
+        self.assertEqual(data["unread"], 1)
+        self.assertEqual(data["new"][0]["message"], "Your bid was received.")
+        self.assertIn("event: bye", text)
+
+    @override_settings(NOTIFICATION_STREAM_SECONDS=0)
+    def test_stream_endpoint_is_an_event_stream_for_the_signed_in_user(self):
+        self.assertEqual(self.client.get("/api/notifications/stream/").status_code, 401)
+        self.client.force_authenticate(user=self.user)
+        res = self.client.get("/api/notifications/stream/", HTTP_ACCEPT="text/event-stream")
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res["Content-Type"].startswith("text/event-stream"))
+        body = b"".join(res.streaming_content).decode()
+        self.assertIn("event: hello", body)
+
+    @override_settings(NOTIFICATION_STREAM_MAX_PER_PROCESS=0)
+    def test_streams_are_capped_so_requests_keep_threads(self):
+        self.client.force_authenticate(user=self.user)
+        res = self.client.get("/api/notifications/stream/", HTTP_ACCEPT="text/event-stream")
+        self.assertEqual(res.status_code, 503)
+
+    def test_mark_one_read_or_unread(self):
+        mine = Notification.objects.create(user=self.user, message="one")
+        theirs = Notification.objects.create(user=self.other, message="two")
+        self.client.force_authenticate(user=self.user)
+        self.assertEqual(self.client.get("/api/notifications/unread-count/").data["unread"], 1)
+        res = self.client.post(f"/api/notifications/{mine.id}/read/")
+        self.assertEqual((res.status_code, res.data["is_read"]), (200, True))
+        self.assertEqual(self.client.get("/api/notifications/unread-count/").data["unread"], 0)
+        res = self.client.post(f"/api/notifications/{mine.id}/unread/")
+        self.assertEqual((res.status_code, res.data["is_read"]), (200, False))
+        self.assertEqual(self.client.post(f"/api/notifications/{theirs.id}/read/").status_code, 404)
+
+
+class DeadlineReminderCommandTests(APITestCase):
+    def test_reminds_once_and_closes_expired_biddings(self):
+        from procurement.models import Supplier as _Supplier
+        admin = User.objects.create_user("chief", "chief@example.com", "x-Pass-123!", role=User.Role.ADMIN)
+        user = User.objects.create_user("supp", "s@example.com", "x-Pass-123!", role=User.Role.SUPPLIER)
+        _Supplier.objects.create(user=user, company="Acme", business_types=["Office Supplies"],
+                                 qualification_status=_Supplier.Qualification.VERIFIED)
+        today = _tz.localdate()
+        soon = Project.objects.create(code="PC-SOON", name="Bond paper", category="Office Supplies",
+                                      budget=1000, status=Project.Status.PUBLISHED,
+                                      deadline=today + _timedelta(days=1))
+        old = Project.objects.create(code="PC-OLD", name="Ink", category="Office Supplies",
+                                     budget=1000, status=Project.Status.PUBLISHED,
+                                     deadline=today - _timedelta(days=1))
+        out = io.StringIO()
+        call_command("send_deadline_reminders", stdout=out)
+        call_command("send_deadline_reminders", stdout=io.StringIO())
+        self.assertEqual(Notification.objects.filter(user=user, message__contains=soon.code).count(), 1)
+        old.refresh_from_db()
+        self.assertEqual(old.status, Project.Status.CLOSED)
+        self.assertTrue(Notification.objects.filter(user=admin, message__contains="PC-OLD").exists())
+        self.assertTrue(AuditLog.objects.filter(action="system.deadline_reminders").exists())

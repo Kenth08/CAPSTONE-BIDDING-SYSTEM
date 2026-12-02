@@ -15,6 +15,7 @@ from rest_framework.exceptions import PermissionDenied, Throttled
 from rest_framework.views import exception_handler as drf_exception_handler
 
 from .audit import log_action
+from .authentication import PasswordChangeRequired
 
 
 def _throttled_message(wait):
@@ -30,6 +31,10 @@ def audit_exception_handler(exc, context):
     response = drf_exception_handler(exc, context)
     if isinstance(exc, Throttled) and response is not None:
         response.data = {"detail": _throttled_message(exc.wait)}
+    if isinstance(exc, PasswordChangeRequired) and response is not None:
+        # The frontend keys on this code to show the change-password screen.
+        response.data = {"detail": str(exc.detail), "code": "password_change_required"}
+        return response
     if isinstance(exc, PermissionDenied):
         request = context.get("request")
         user = getattr(request, "user", None)
