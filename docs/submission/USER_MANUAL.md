@@ -64,7 +64,7 @@ check that the procurement history wasn't changed afterwards.
 
 ## 3. Accessing the System
 
-1. Open **https://capstone-bidding-system.vercel.app** in your browser.
+1. Open **https://eprocurement.dpdns.org** in your browser.
 2. Click **Sign In** to log in, or **Register** to create a supplier account.
 3. The public portal at **/public** needs no account.
 

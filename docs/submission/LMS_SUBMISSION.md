@@ -2,9 +2,6 @@
 
 Copy this into the LMS submission activity. Replace every `«…»` before submitting.
 
-> The GitHub links point at the `main` branch. They work once the branch
-> `feat/final-submission-requirements` has been merged into `main`.
-
 **Group Number:** «Group number»
 
 **Capstone Project Title:** E-Procurement Blockchain System «or your official title»
@@ -16,9 +13,9 @@ Copy this into the LMS submission activity. Replace every `«…»` before submi
 **GitHub Repository Link:** https://github.com/Kenth08/CAPSTONE-BIDDING-SYSTEM
 (Give the evaluator access if the repository is private: Settings → Collaborators → Add people.)
 
-**Hosted System URL:** https://capstone-bidding-system.vercel.app
+**Hosted System URL:** https://eprocurement.dpdns.org
 
-**Hosted Web Landing Page URL:** Not applicable (web-based system). The system's own public landing page is https://capstone-bidding-system.vercel.app and the public transparency portal is https://capstone-bidding-system.vercel.app/public
+**Hosted Web Landing Page URL:** Not applicable (web-based system). The system's own public landing page is https://eprocurement.dpdns.org and the public transparency portal is https://eprocurement.dpdns.org/public
 
 ---
 
