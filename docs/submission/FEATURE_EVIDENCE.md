@@ -2,7 +2,7 @@
 
 **Project:** E-Procurement Blockchain System
 **Project type:** Web-based system
-**Hosted system:** https://capstone-bidding-system.vercel.app
+**Hosted system:** https://eprocurement.dpdns.org
 **Repository:** https://github.com/Kenth08/CAPSTONE-BIDDING-SYSTEM
 
 This document maps every required feature in Section I of the Final Submission

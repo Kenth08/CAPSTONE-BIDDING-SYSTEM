@@ -6,8 +6,8 @@ A full-stack procurement management web application built as a capstone project.
 
 | | URL |
 |---|---|
-| Hosted system | **https://capstone-bidding-system.vercel.app** |
-| Public transparency portal | https://capstone-bidding-system.vercel.app/public |
+| Hosted system | **https://eprocurement.dpdns.org** (also https://capstone-bidding-system.vercel.app) |
+| Public transparency portal | https://eprocurement.dpdns.org/public |
 | Backend API | https://e-procurement-363179e05df6.herokuapp.com/api/ (also deployed on Render) |
 | Repository | https://github.com/Kenth08/CAPSTONE-BIDDING-SYSTEM |
 

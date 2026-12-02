@@ -6,7 +6,7 @@ This script covers all of them in order. Target length: 20–30 minutes.
 
 ## Before recording
 
-- Record the **hosted system** (https://capstone-bidding-system.vercel.app), not localhost.
+- Record the **hosted system** (https://eprocurement.dpdns.org), not localhost.
 - Use **two browser windows side by side** (normal + private/incognito) so one role's
   action and the other role's live notification are both on screen. This is the
   proof that notifications appear without refreshing.

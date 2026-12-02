@@ -85,7 +85,7 @@ class Doc(FPDF):
             "E-Procurement Blockchain System",
             "Transparent public procurement, anchored on the blockchain",
             "",
-            "Hosted system: https://capstone-bidding-system.vercel.app",
+            "Hosted system: https://eprocurement.dpdns.org",
             "Repository: https://github.com/Kenth08/CAPSTONE-BIDDING-SYSTEM",
             "",
             "Group: «Group number»",
