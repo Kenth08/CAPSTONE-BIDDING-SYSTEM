@@ -84,12 +84,36 @@ blockchain anchoring; and scheduled jobs.
 
 All tests are in backend/accounts/tests.py. Full results: 939 backend tests and 181 frontend tests pass.
 
-## 6. Screenshots to Attach
+## 6. Screenshots from the System
 
-Add one screenshot of the hosted system under each feature above:
+**Real-time notifications.** The Administrator (left) publishes a procurement; the supplier's bell and pop-up (right) update with no page refresh.
 
-1. The bell with a new notification and the Live indicator, next to the action that caused it.
-2. The supplier verification email, and the Email verified page.
-3. The temporary-password email, and the Set your own password screen.
-4. The password reset email, and the reset success message.
-5. The Activity Logs page with a filter applied.
+[Screenshot: bell with badge]
+
+[Screenshot: open notification panel with Live indicator]
+
+**Email verification.** The branded verification email and the confirmation page.
+
+[Screenshot: verification email]
+
+[Screenshot: Email verified page]
+
+**Administrator-created account.** No password field; the generated temporary password is emailed, and the first sign-in requires a new password.
+
+[Screenshot: users page add account]
+
+[Screenshot: credentials email]
+
+[Screenshot: Set your own password screen]
+
+**Forgot and reset password.**
+
+[Screenshot: forgot password page]
+
+[Screenshot: reset email]
+
+[Screenshot: sign in after the password reset]
+
+**Activity Logs and Audit Trail** with a role filter applied.
+
+[Screenshot: Activity Logs with filters]

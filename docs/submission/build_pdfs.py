@@ -11,6 +11,11 @@ SRC = ROOT / "docs" / "submission"
 OUT = SRC / "pdf"
 OUT.mkdir(exist_ok=True)
 LOGO = ROOT / "frontend" / "public" / "email-logo.png"
+SHOTS = SRC / "screenshots"
+
+
+def slug(label):
+    return re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
 FONTS = Path("C:/Windows/Fonts")
 
 GREEN = (16, 185, 129)
@@ -138,6 +143,27 @@ class Doc(FPDF):
         self.ln(2)
 
     def screenshot(self, label):
+        image = SHOTS / f"{slug(label)}.png"
+        if image.exists():
+            from PIL import Image
+            with Image.open(image) as im:
+                ratio = im.height / im.width
+            w = 160 if ratio < 0.8 else 110
+            h = w * ratio
+            if self.get_y() + h + 10 > 275:
+                self.add_page()
+            x = 20 + (170 - w) / 2
+            y = self.get_y() + 1
+            self.image(str(image), x=x, y=y, w=w)
+            self.set_draw_color(203, 213, 225)
+            self.set_line_width(0.3)
+            self.rect(x, y, w, h)
+            self.set_xy(20, y + h + 1.5)
+            self.set_font("Body", "I", 8.5)
+            self.set_text_color(*MUTED)
+            self.multi_cell(170, 4.5, f"Figure: {label[0].upper() + label[1:]}", align="C")
+            self.ln(3)
+            return
         if self.get_y() > 245:
             self.add_page()
         y = self.get_y() + 1
@@ -192,7 +218,7 @@ def render(md_name, pdf_name, title, subtitle):
     lines = []
     for ln in raw:
         st = ln.strip()
-        is_cont = (ln.startswith("   ") and st and not re.match(r"^(\d+\. |- |\* |\||\[Screenshot)", st)
+        is_cont = (ln.startswith("  ") and st and not re.match(r"^(\d+\. |- |\* |\||\[Screenshot)", st)
                    and lines and re.match(r"^\s*(\d+\. |- |\* )", lines[-1]))
         if is_cont:
             lines[-1] = lines[-1].rstrip() + " " + st

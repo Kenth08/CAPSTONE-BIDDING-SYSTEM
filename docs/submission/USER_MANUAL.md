@@ -1,8 +1,7 @@
 # E-Procurement Blockchain System — User Manual
 
-> **Before submitting:** fill in the group details on the cover, and paste a screenshot of the
-> hosted system into every dashed box. The checklist requires actual screenshots that match
-> the submitted system. Name the file `Group«NN»_«ProjectName»_UserManual.pdf`.
+> Screenshots in this manual were captured from the final version of the system. Fill in the
+> group details on the cover before submitting.
 
 ---
 
@@ -69,7 +68,7 @@ check that the procurement history wasn't changed afterwards.
 2. Click **Sign In** to log in, or **Register** to create a supplier account.
 3. The public portal at **/public** needs no account.
 
-[Screenshot: landing page]
+[Screenshot: landing page]  [Screenshot: public portal]
 
 To run the system on your own computer, follow "Getting Started" in the README
 (clone, install the backend and frontend, `migrate`, `seed`, `runserver`, `npm run dev`).
@@ -119,7 +118,7 @@ Notes:
 
 After 5 wrong passwords the account is locked for 15 minutes; the Administrator can unlock it.
 
-[Screenshot: sign-in page]  [Screenshot: authenticator code step]
+[Screenshot: sign-in page]
 
 ## 5. Forgot and Reset Password
 
@@ -132,7 +131,7 @@ After 5 wrong passwords the account is locked for 15 minutes; the Administrator 
 The link expires after 3 days and can be used only once. If the new passwords don't
 match or the link has expired, an error message tells you what to do.
 
-[Screenshot: forgot password page]  [Screenshot: reset email]  [Screenshot: reset page]
+[Screenshot: forgot password page]  [Screenshot: reset email]  [Screenshot: sign in after the password reset]
 
 ## 6. Notifications
 

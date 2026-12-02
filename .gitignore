@@ -20,3 +20,6 @@ backups/
 
 # Ledger snapshots from `manage.py audit_ledger --snapshot`.
 ledger_snapshots/
+
+# Demo video: large binary, kept out of git (submitted to the LMS directly)
+docs/submission/video/
