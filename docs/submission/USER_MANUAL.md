@@ -1,4 +1,4 @@
-# E-Procurement Blockchain System — User Manual
+# Procurechain — User Manual
 
 > Screenshots in this manual were captured from the final version of the system. Fill in the
 > group details on the cover before submitting.
