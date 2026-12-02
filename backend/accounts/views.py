@@ -3,7 +3,7 @@ import logging
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.tokens import default_token_generator
-from django.core.mail import send_mail
+from .mailer import send_branded_mail
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 from rest_framework import generics, permissions, status
@@ -134,7 +134,12 @@ class EmailVerifyConfirmView(APIView):
     def post(self, request):
         serializer = EmailVerifyConfirmSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        serializer.save()
+        user = serializer.save()
+        log_action(request, "auth.email_verified", user=user, entity_type="User", entity_id=user.pk,
+                   description=f"{user.username} verified their email address.",
+                   notify=[user],
+                   notify_message="Your email address is verified. The procurement office can now "
+                                  "review your registration.")
         return Response({"detail": "Email verified. Thank you."})
 
 
@@ -173,8 +178,17 @@ class ChangePasswordView(APIView):
     def post(self, request):
         serializer = ChangePasswordSerializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return Response({"detail": "Password changed successfully."})
+        was_temporary = request.user.must_change_password
+        user = serializer.save()
+        log_action(
+            request, "auth.password_changed", user=user, entity_type="User", entity_id=user.pk,
+            description=f"{user.username} {'replaced their temporary password' if was_temporary else 'changed their password'}.",
+            notify=[user],
+            notify_message="Your password was changed. If this wasn't you, reset your password "
+                           "right away and contact the procurement office.",
+        )
+        return Response({"detail": "Password changed successfully.",
+                         "user": UserSerializer(user).data})
 
 
 class PasswordResetRequestView(APIView):
@@ -217,25 +231,26 @@ class PasswordResetRequestView(APIView):
             frontend = (settings.FRONTEND_URL or "http://localhost:3000").rstrip("/")
             link = f"{frontend}/reset-password?uid={uid}&token={token}"
             try:
-                send_mail(
-                    subject="Reset your E-Procurement password",
-                    message=(
-                        f"Hi {user.full_name or user.username},\n\n"
-                        "We received a request to reset your password. This link is valid "
-                        "for 3 days and can only be used once:\n\n"
-                        f"{link}\n\n"
-                        "If you didn't request this, you can safely ignore this email."
-                    ),
-                    from_email=settings.DEFAULT_FROM_EMAIL,
-                    recipient_list=[user.email],
-                    # False on purpose: the try/except around this logs the failure.
-            # fail_silently=True swallowed SMTP errors before the log line ran,
-            # so undelivered mail left no trace anywhere.
-            fail_silently=False,
+                send_branded_mail(
+                    user.email,
+                    "Reset your E-Procurement password",
+                    heading="Reset your password",
+                    greeting=f"Hi {user.full_name or user.username},",
+                    paragraphs=["We received a request to reset the password for your account. "
+                                "Click the button below to choose a new password."],
+                    action_url=link,
+                    action_label="Reset my password",
+                    notes=["This link is valid for 3 days and can be used only once. "
+                           "Requesting another link does not cancel this one until a new "
+                           "password is set."],
+                    footer_note="If you didn't request a password reset, ignore this email: "
+                                "your password stays the same.",
                 )
             except Exception:
                 logger.exception("Failed to send password reset email")
                 return Response(self.MAIL_UNAVAILABLE, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+            log_action(request, "auth.password_reset_requested", user=user, entity_type="User",
+                       entity_id=user.pk, description=f"Password reset link emailed to {user.username}.")
 
         return Response(self.GENERIC_RESPONSE)
 
@@ -254,7 +269,13 @@ class PasswordResetConfirmView(APIView):
     def post(self, request):
         serializer = PasswordResetConfirmSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        serializer.save()
+        user = serializer.save()
+        log_action(
+            request, "auth.password_reset", user=user, entity_type="User", entity_id=user.pk,
+            description=f"{user.username} reset their password from the emailed link.",
+            notify=[user],
+            notify_message="Your password was reset using the link sent to your email.",
+        )
         return Response({"detail": "Your password has been reset. You can now log in."})
 
 

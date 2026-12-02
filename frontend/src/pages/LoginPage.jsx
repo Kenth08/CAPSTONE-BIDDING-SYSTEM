@@ -21,7 +21,9 @@ export default function LoginPage() {
   // Set when an Admin/Head password was accepted and a 2FA code is needed.
   const [mfaChallenge, setMfaChallenge] = useState(null)
 
-  const goToDashboard = (userRole) => {
+  const goToDashboard = (userRole, user) => {
+    // First sign-in with an emailed temporary password: choose a new one first.
+    if (user?.must_change_password) { navigate('/change-password'); return }
     if (userRole === 'admin') navigate('/admin')
     else if (userRole === 'head') navigate('/head')
     else if (userRole === 'staff') navigate('/staff')
@@ -41,7 +43,7 @@ export default function LoginPage() {
         return
       }
       saveSession(result)
-      goToDashboard(result.user.role)
+      goToDashboard(result.user.role, result.user)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -56,7 +58,7 @@ export default function LoginPage() {
 
   const finishMfa = (result) => {
     saveSession(result)
-    goToDashboard(result.user.role)
+    goToDashboard(result.user.role, result.user)
   }
 
   return (
@@ -81,7 +83,7 @@ export default function LoginPage() {
             {ROLE_LABEL[signedInRole] ? ` (${ROLE_LABEL[signedInRole]})` : ''}.
           </p>
           <div className="login-form">
-            <button type="button" className="login-submit" onClick={() => goToDashboard(signedInRole)}>
+            <button type="button" className="login-submit" onClick={() => goToDashboard(signedInRole, storedUser())}>
               Continue to dashboard
             </button>
             <button type="button" className="login-other" onClick={signOut}>

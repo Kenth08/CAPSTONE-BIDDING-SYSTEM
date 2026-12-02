@@ -8,9 +8,7 @@ best-effort, the business transition is what matters).
 
 import logging
 
-from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.core.mail import send_mail
 
 from .models import Notification
 
@@ -26,15 +24,17 @@ def email_user(user, subject, message):
     if not getattr(user, "email", None):
         return
     try:
-        send_mail(
-            subject=subject,
-            message=message,
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[user.email],
-            # False on purpose: the try/except around this logs the failure.
-            # fail_silently=True swallowed SMTP errors before the log line ran,
-            # so undelivered mail left no trace anywhere.
-            fail_silently=False,
+        from accounts.mailer import frontend_url, send_branded_mail  # noqa: PLC0415
+
+        send_branded_mail(
+            user.email,
+            subject,
+            heading=subject,
+            greeting=f"Hi {user.full_name or user.username},",
+            paragraphs=[message],
+            action_url=f"{frontend_url()}/login",
+            action_label="Open your dashboard",
+            footer_note="You received this because you have an account in the system.",
         )
     except Exception:  # pragma: no cover - email must never break the flow
         logger.exception("Failed to email user %s: %s", user.pk, subject)

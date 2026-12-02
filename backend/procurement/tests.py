@@ -6383,7 +6383,11 @@ class BACWorkflowTests(APITestCase):
         res = client.post("/api/auth/users/", body, format="json")
         self.assertEqual(res.status_code, 201, res.data)
         self.assertNotIn("password", res.data)
-        self.assertTrue(User.objects.get(username="newstaff").check_password("Correct-Horse-Battery-9"))
+        # The Admin never sets the password: a generated one is emailed instead.
+        created = User.objects.get(username="newstaff")
+        self.assertFalse(created.check_password("Correct-Horse-Battery-9"))
+        self.assertTrue(created.must_change_password)
+        self.assertTrue(res.data["credentials_emailed"])
         res = client.post("/api/auth/users/", {**body, "username": "boss", "email": "b@example.com",
                                                "role": "admin"}, format="json")
         self.assertEqual(res.status_code, 400)

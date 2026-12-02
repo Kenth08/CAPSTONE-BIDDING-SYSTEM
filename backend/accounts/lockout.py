@@ -78,7 +78,12 @@ def record_failure(request, user, identifier, *, via="api"):
     if locked_now:
         log_action(request, "auth.account_locked", user=user, entity_type="User", entity_id=user.pk,
                    description=f"{user.username} locked for 15 minutes after "
-                               f"{LOCKOUT_THRESHOLD} failed sign-ins.")
+                               f"{LOCKOUT_THRESHOLD} failed sign-ins.",
+                   # Security event: the Admins see it in the bell, and can unlock early.
+                   notify=type(user).objects.filter(role="admin", is_active=True),
+                   notify_message=f"Security: the account {user.username} was locked after "
+                                  f"{LOCKOUT_THRESHOLD} failed sign-in attempts.",
+                   notify_link="/admin/activity-logs")
     return locked_now
 
 

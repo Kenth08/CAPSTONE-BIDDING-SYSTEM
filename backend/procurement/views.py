@@ -3077,3 +3077,25 @@ class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
     def mark_read(self, request):
         self.get_queryset().filter(is_read=False).update(is_read=True)
         return Response({"detail": "All notifications marked as read."})
+
+    @action(detail=False, methods=["get"], url_path="unread-count")
+    def unread_count(self, request):
+        """The badge number, counted over every notification (the list is capped)."""
+        return Response({"unread": self.get_queryset().filter(is_read=False).count()})
+
+    @action(detail=True, methods=["post"], url_path="read")
+    def read(self, request, pk=None):
+        return self._set_read(True)
+
+    @action(detail=True, methods=["post"], url_path="unread")
+    def unread(self, request, pk=None):
+        return self._set_read(False)
+
+    def _set_read(self, value):
+        # get_object() is scoped to the caller's own notifications, so another
+        # user's id is a 404.
+        notification = self.get_object()
+        if notification.is_read != value:
+            notification.is_read = value
+            notification.save(update_fields=["is_read"])
+        return Response(self.get_serializer(notification).data)

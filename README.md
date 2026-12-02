@@ -1,6 +1,15 @@
-# E-Procurement System
+# E-Procurement Blockchain System
 
-A full-stack procurement management web application built as a capstone project. It covers the complete lifecycle of a public/organizational procurement process — from project creation and multi-level approval, to supplier bidding, document review, contract awarding, and public transparency reporting — enforced through three distinct user roles with JWT-authenticated access control.
+A full-stack procurement management web application built as a capstone project. It covers the complete lifecycle of a Philippine public procurement (RA 9184 terms: ABC, BAC Resolution, Notice of Award, Notice to Proceed) — from project creation and Head approval, to supplier bidding, BAC evaluation, contract awarding and public transparency reporting — with every lifecycle step fingerprinted on the Ethereum Sepolia testnet so the history is tamper-evident and publicly verifiable.
+
+**Project type:** Web-based system
+
+| | URL |
+|---|---|
+| Hosted system | **https://capstone-bidding-system.vercel.app** |
+| Public transparency portal | https://capstone-bidding-system.vercel.app/public |
+| Backend API | https://e-procurement-363179e05df6.herokuapp.com/api/ (also deployed on Render) |
+| Repository | https://github.com/Kenth08/CAPSTONE-BIDDING-SYSTEM |
 
 ---
 
@@ -32,16 +41,30 @@ Each key lifecycle step is fingerprinted (SHA-256 of the record + its key docume
 - Admin document review with per-document approve/flag/revision workflow
 - Suppliers can self-update their business categories from Settings, with eligibility re-evaluated immediately
 
-### Notifications
-- In-app notification bell for Admin, Head, and Supplier
-- Triggered on: new supplier registration, project status changes, bid evaluation results, document revision requests
+### Real-time Notifications
+- Notification bell on every dashboard (Admin, Staff, BAC, Head, Supplier). New notifications appear **instantly, without refreshing the page**: the server pushes them over **Server-Sent Events** (`GET /api/notifications/stream/`, [backend/procurement/realtime.py](backend/procurement/realtime.py)); the bell's unread badge, list and a pop-up toast update automatically ([frontend/src/components/NotificationBell.jsx](frontend/src/components/NotificationBell.jsx))
+- Mark each notification read or unread, or mark all as read
+- Role-relevant: triggered by supplier registration and verification, project submission / approval / revision / publishing, bids, evaluation results, BAC votes and resolutions, awards and post-award documents, password changes and account lockouts
+- **Scheduled (cron) notifications**: `python manage.py send_deadline_reminders` reminds suppliers the day before a bidding closes and tells the procurement office when bidding has closed; `python manage.py notify_document_expiry` warns suppliers about expiring documents. Run them daily from Heroku Scheduler, a Render Cron Job or Windows Task Scheduler
+- Integrated with the Activity Logs: logged events such as password changes, email verification and account lockouts also create the matching notification
+
+### Accounts and Email Verification
+- **Supplier self-registration with email verification**: a one-time link (valid 3 days, single use) is emailed; the procurement office can't approve the supplier until the address is confirmed
+- **Administrator-created accounts** (Procurement Staff, BAC Committee, Head): the system **generates a secure temporary password and emails it**; the person **must change it at first sign-in** and can't use anything else until they do (enforced by the server in [backend/accounts/authentication.py](backend/accounts/authentication.py)); the temporary password expires after 72 hours and stops working once replaced; the Admin can email a new one
+- **Forgot / reset password**: a secure link (valid 3 days, single use) is emailed; success and error messages are shown at each step
+- **Branded HTML email templates** with the system logo, name and colours, a clear call-to-action button and a plain-text copy ([backend/accounts/templates/emails/branded.html](backend/accounts/templates/emails/branded.html))
+
+### Activity Logs and Audit Trail
+- Every significant action is recorded automatically: sign-in / sign-out / failed sign-in, account creation and changes, password changes and resets, supplier verification, project and bid transitions, BAC evaluations and votes, awards, file downloads and blockchain anchoring
+- Each entry stores the user, their role at the time, action, module, description, record, date and time, status (success / failed / denied) and IP address
+- **Admin → Activity Logs** page with search, filters (role, module, status, date range), pagination and CSV export ([frontend/src/pages/admin/ActivityLogsPage.jsx](frontend/src/pages/admin/ActivityLogsPage.jsx))
+- Restricted to the Admin; entries are append-only (the application refuses edits and deletes, and a PostgreSQL trigger refuses them below the application)
 
 ### Security
-- JWT authentication with token blacklisting on logout
-- Rate limiting on login (5/15 min), registration, and password reset endpoints
-- **Two-Factor Authentication (MFA)** for Admin and Head accounts — email OTP on every login when enabled
-- Password reset via email with time-limited signed tokens
-- Security headers enabled in production (`DEBUG=False`)
+- JWT authentication with token rotation and blacklisting on logout
+- Rate limiting on login (5/15 min), registration, email verification and password reset; account lockout after repeated failed sign-ins
+- **Two-Factor Authentication (MFA)** for Admin and Head accounts with an authenticator app (TOTP) and single-use backup codes
+- Encrypted supplier documents at rest, one-time download links, security headers in production (`DEBUG=False`)
 
 ### Reports & Data
 - Admin Reports page with procurement statistics, supplier performance, and award summaries
@@ -59,8 +82,9 @@ Each key lifecycle step is fingerprinted (SHA-256 of the record + its key docume
 | Blockchain  | Solidity 0.8 contract on the Ethereum Sepolia testnet, MetaMask (demo) / web3.py (optional server signing) |
 | Database    | PostgreSQL via Supabase (SQLite for local dev) |
 | File Storage | S3-compatible (Supabase Storage / AWS S3) |
-| Deployment  | Render (backend API), Vercel (frontend) |
-| Email       | SMTP (Gmail) via Django's email backend |
+| Real-time   | Server-Sent Events (Django `StreamingHttpResponse` + `fetch` stream reader) |
+| Deployment  | Heroku and Render (backend API, Gunicorn), Vercel (frontend), Supabase (PostgreSQL + Storage) |
+| Email       | Brevo HTTPS API or any SMTP server via Django's email backend |
 
 ---
 
@@ -102,10 +126,12 @@ Capstone-project/
 
 | Role         | Access |
 |--------------|--------|
-| **Admin**    | Full system access: create projects, manage suppliers, publish, evaluate bids, award contracts, view reports, manage MFA |
-| **Head**     | Review and approve projects, or flag documents for revision, before they can be published; manage MFA |
-| **Supplier** | Register, browse eligible projects, submit bids, track status, update profile/business types |
-| **Public**   | View open biddings and awarded contracts (no login required) |
+| **Admin**    | Creates Staff, BAC and Head accounts; reviews suppliers; Activity Logs; reports. With the BAC workflow off, also prepares, publishes, evaluates and awards |
+| **Procurement Staff** | (BAC workflow on) Prepares and publishes projects, drafts BAC Resolutions, records in-person votes, issues the BAC Resolution, NOA and NTP |
+| **BAC Committee** | (BAC workflow on) Evaluates every bid, post-qualifies (Chairperson), votes on the resolution with a comment |
+| **Head**     | Approves projects or flags documents for revision; approves the award recommended by the BAC |
+| **Supplier** | Registers, browses eligible projects, submits bids, tracks status, receives the award documents |
+| **Public**   | Views open biddings and awarded contracts and verifies the blockchain trail (no login required) |
 
 ---
 
@@ -172,8 +198,11 @@ address in `frontend/.env` (`VITE_LEDGER_ADDRESS`). Full walkthrough:
 | `supplier` | Supplier | Pre-verified demo account |
 
 Passwords are set when running `python manage.py seed`. Check the seed command output or ask the system administrator for credentials.
+Staff and BAC Committee accounts are created by the Admin under **Users**; their temporary password arrives by email.
 
-> **Note:** Admin and Head accounts log in with a plain username (not an email). To use Two-Factor Authentication, go to the **Security** page (dropdown in the top-right header) and set an MFA email address first.
+Designated **test accounts for the hosted system** are given to the evaluator in the LMS submission, not in this repository.
+
+> **Note:** Admin and Head accounts log in with a plain username (not an email) and are asked for an authenticator-app code when MFA is required.
 
 ---
 
@@ -193,6 +222,11 @@ Passwords are set when running `python manage.py seed`. Check the seed command o
 | `LEDGER_CONTRACT_ADDRESS`, `SEPOLIA_RPC_URL` | Deployed ProcurementLedger address + Sepolia RPC. Optional — see [BLOCKCHAIN.md](BLOCKCHAIN.md) |
 | `BLOCKCHAIN_ANCHORING_ENABLED` | `False` disables anchoring entirely (default `True`) |
 | `BLOCKCHAIN_SERVER_SIGNING`, `BLOCKCHAIN_PRIVATE_KEY` | Optional server-side signing with web3.py instead of MetaMask. Off by default |
+| `TEMP_PASSWORD_HOURS` | How long an emailed temporary password works (default `72`) |
+| `EMAIL_LOGO_URL` | Logo image in branded emails (default `FRONTEND_URL/email-logo.png`) |
+| `NOTIFICATION_STREAM_SECONDS`, `NOTIFICATION_STREAM_INTERVAL`, `NOTIFICATION_STREAM_MAX_PER_PROCESS` | Real-time notification stream: length of one stream (default `25` s), how often it checks (default `2` s), and the most streams one server process holds at once (default `4`; keep it below the Gunicorn thread count) |
+
+A complete template with every variable is in [backend/.env.example](backend/.env.example) (and [frontend/.env.example](frontend/.env.example)). Never commit a real `.env`.
 
 ### Frontend (`frontend/.env`)
 
@@ -212,16 +246,16 @@ Base URL: `http://127.0.0.1:8000/api/`
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `POST` | `/auth/login/` | Login with username/email + password. Returns JWT tokens + user info. If MFA is enabled, returns `mfa_required: true` instead |
-| `POST` | `/auth/mfa/confirm/` | Submit MFA code to complete login |
+| `POST` | `/auth/mfa/setup/` | Start authenticator enrolment after a correct password |
+| `POST` | `/auth/mfa/verify/` | Submit the authenticator or backup code to complete login |
 | `POST` | `/auth/logout/` | Blacklist refresh token |
 | `POST` | `/auth/refresh/` | Refresh access token |
-| `GET` / `PATCH` | `/auth/me/` | Get or update current user |
-| `POST` | `/auth/register/supplier/` | Supplier self-registration (multipart) |
+| `GET` | `/auth/me/` | Current user (includes `must_change_password`) |
+| `POST` | `/auth/password/change/` | Change your password (required after a temporary password) |
+| `POST` | `/auth/register/supplier/` | Supplier self-registration (multipart); emails a verification link |
+| `POST` | `/auth/verify-email/confirm/`, `/auth/verify-email/resend/` | Confirm the emailed link / send a new one |
 | `POST` | `/auth/password/reset/` | Request password reset email |
 | `POST` | `/auth/password/reset/confirm/` | Confirm password reset |
-| `POST` | `/auth/mfa/send-code/` | Send MFA setup/disable code to email |
-| `POST` | `/auth/mfa/enable/` | Verify code and enable MFA |
-| `POST` | `/auth/mfa/disable/` | Verify code and disable MFA |
 
 ### Resources (require `Authorization: Bearer <access>`)
 | Endpoint | Description |
@@ -231,7 +265,10 @@ Base URL: `http://127.0.0.1:8000/api/`
 | `/bids/` | Bid list/detail + `qualify`, `disqualify`, `select-winner`, `request-revision`, `resubmit-documents` actions |
 | `/awards/` | Award records + `documents` action (upload a signed BAC Resolution / NOA / NTP, each anchored on-chain) |
 | `/documents/` | Supplier compliance document records |
-| `/notifications/` | In-app notifications + `mark-read` action |
+| `/notifications/` | In-app notifications + `mark-read` (all), `{id}/read`, `{id}/unread`, `unread-count` |
+| `/notifications/stream/` | Real-time notification events (Server-Sent Events) for the signed-in user |
+| `/auth/users/` | Admin: create (temporary password emailed) and manage Staff, BAC and Head accounts; `{id}/resend-credentials/` |
+| `/auth/audit-logs/` | Admin: Activity Logs with `q`, `role`, `module`, `action`, `status`, `date_from`, `date_to`, `page` |
 | `/public/procurement/` | Public procurement results (no auth required) |
 
 ### Blockchain anchoring
@@ -262,6 +299,18 @@ The app is deployed using:
 # New → Blueprint → select this repository
 # Fill in environment variables in the Render dashboard
 ```
+
+### Scheduled jobs (cron)
+
+Run daily (for example at 08:00 Philippine time) from Heroku Scheduler, a Render Cron Job or Windows Task Scheduler:
+
+```bash
+cd backend
+python manage.py send_deadline_reminders   # bidding closes tomorrow → suppliers; bidding closed → procurement office
+python manage.py notify_document_expiry    # expiring / missing supplier documents
+```
+
+Both are safe to repeat: each message is sent once. Add `--dry-run` to preview.
 
 ### Manual backup
 
@@ -303,6 +352,18 @@ Public Results Portal shows awarded contract
 Each arrow above also writes one hash to the blockchain ledger, so the finished
 trail can be replayed and verified by anyone from the public portal — see
 [BLOCKCHAIN.md](BLOCKCHAIN.md).
+
+---
+
+## Development Team
+
+| Name | Role and responsibilities |
+|------|---------------------------|
+| _(member name)_ | _(e.g. Project leader, backend developer)_ |
+| _(member name)_ | _(e.g. Frontend developer, UI/UX)_ |
+| _(member name)_ | _(e.g. Documentation, QA testing)_ |
+
+Davao del Norte State College — Institute of Computing, BSIT 4C, A.Y. 2026–2027.
 
 ---
 

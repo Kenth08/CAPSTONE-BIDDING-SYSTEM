@@ -44,7 +44,7 @@ REQUIRED_DOCUMENTS = [
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ["id", "username", "email", "role", "full_name"]
+        fields = ["id", "username", "email", "role", "full_name", "must_change_password"]
 
 
 class ChangePasswordSerializer(serializers.Serializer):
@@ -63,10 +63,19 @@ class ChangePasswordSerializer(serializers.Serializer):
             raise serializers.ValidationError(list(exc.messages))
         return value
 
+    def validate(self, attrs):
+        if attrs["new_password"] == attrs["current_password"]:
+            raise serializers.ValidationError(
+                {"new_password": "Choose a password different from your current one."})
+        return attrs
+
     def save(self):
         user = self.context["request"].user
         user.set_password(self.validated_data["new_password"])
         user.password_changed_at = timezone.now()
+        # A temporary password is spent once the person sets their own.
+        user.must_change_password = False
+        user.temp_password_expires_at = None
         user.save()
         return user
 
@@ -103,6 +112,10 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
         user = self.validated_data["user"]
         user.set_password(self.validated_data["new_password"])
         user.password_changed_at = timezone.now()
+        # The person chose this password through their own inbox, so any
+        # temporary password is replaced and no change is required any more.
+        user.must_change_password = False
+        user.temp_password_expires_at = None
         user.save()
         return user
 
@@ -406,6 +419,11 @@ class RoleTokenObtainPairSerializer(TokenObtainPairSerializer):
     INVALID_CREDENTIALS = (
         "The username/email or password is incorrect. Please check your details and try again."
     )
+    # Only reachable with the correct temporary password, so it reveals nothing.
+    TEMP_PASSWORD_EXPIRED = (
+        "Your temporary password has expired. Use Forgot password to set a new one, or ask "
+        "the administrator to send new sign-in details."
+    )
 
     @classmethod
     def get_token(cls, user):
@@ -452,6 +470,10 @@ class RoleTokenObtainPairSerializer(TokenObtainPairSerializer):
             locked = lockout.record_failure(request, user_obj, identifier)
             raise serializers.ValidationError(
                 {"detail": lockout.LOCKED_MESSAGE if locked else self.INVALID_CREDENTIALS})
+
+        expires = getattr(self.user, "temp_password_expires_at", None)
+        if self.user.must_change_password and expires and expires <= timezone.now():
+            raise serializers.ValidationError({"detail": self.TEMP_PASSWORD_EXPIRED})
 
         if mfa.mfa_required_for(self.user):
             # Password accepted, but no tokens until the authenticator code is

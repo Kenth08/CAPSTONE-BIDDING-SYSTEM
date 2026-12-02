@@ -302,7 +302,9 @@ TRUSTED_PROXY_COUNT = int(os.environ.get('TRUSTED_PROXY_COUNT', '1' if RENDER_HO
 # Django REST Framework
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        # SimpleJWT, plus: an account with a temporary password may only
+        # change it (accounts/authentication.py).
+        'accounts.authentication.EnforcedJWTAuthentication',
     ),
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.IsAuthenticated',
@@ -396,6 +398,19 @@ elif EMAIL_HOST:
 else:
     EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
 DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'no-reply@eprocurement.local')
+# Logo shown in branded emails (accounts/mailer.py). Defaults to
+# FRONTEND_URL/email-logo.png; email clients don't display SVG.
+EMAIL_LOGO_URL = os.environ.get('EMAIL_LOGO_URL', '')
+
+# How long a generated temporary password works (accounts/user_admin.py).
+TEMP_PASSWORD_HOURS = int(os.environ.get('TEMP_PASSWORD_HOURS', '72'))
+
+# Real-time notifications over Server-Sent Events (procurement/realtime.py).
+# Each stream holds one gunicorn thread, so streams are short and capped per
+# process; keep NOTIFICATION_STREAM_MAX_PER_PROCESS below the thread count.
+NOTIFICATION_STREAM_SECONDS = int(os.environ.get('NOTIFICATION_STREAM_SECONDS', '25'))
+NOTIFICATION_STREAM_INTERVAL = float(os.environ.get('NOTIFICATION_STREAM_INTERVAL', '2'))
+NOTIFICATION_STREAM_MAX_PER_PROCESS = int(os.environ.get('NOTIFICATION_STREAM_MAX_PER_PROCESS', '4'))
 
 # Vercel generates a fresh preview URL for every deployment
 # (e.g. capstone-bidding-system-<hash>-<team>.vercel.app), so matching by exact

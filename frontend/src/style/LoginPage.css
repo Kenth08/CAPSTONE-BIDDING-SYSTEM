@@ -261,3 +261,6 @@
 }
 .mfa-codes li { text-align: center; font-size: 15px; }
 .mfa-link { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; cursor: pointer; padding: 0; }
+
+/* Small helper text under a field (ChangePasswordPage). */
+.login-hint { display: block; margin-top: 6px; font-size: 12px; color: #64748b; }
